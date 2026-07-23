@@ -149,6 +149,12 @@ fn recover_cwd(path: &Path) -> Option<String> {
     None
 }
 
+/// One transcript's estimated cost (message.id-deduped, capped read) — the
+/// statusLine cost-HUD entry point, priced identically to the dashboard.
+pub fn transcript_cost_usd(path: &Path) -> f64 {
+    parse_meta(path).cost_usd
+}
+
 /// A project's estimated total cost: the sum of every transcript's cost. This
 /// parses *all* of a project's transcripts, so it can be hundreds of MB of JSON
 /// — call it off the UI thread. Takes the resolved dir (not a project path) so

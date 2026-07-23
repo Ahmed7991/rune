@@ -368,7 +368,7 @@ fn remove_rune_hooks(root: &mut Value, marker: &str) {
 // Small utilities
 // ───────────────────────────────────────────────────────────────────────────
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -378,7 +378,7 @@ fn now_ms() -> i64 {
 /// A settings.json backup can hold `permissions`/`env` (secrets), and `fs::copy`
 /// inherits the source's (often group/world-readable) mode. Tighten the copy to
 /// owner-only and prune old rune backups so they don't pile up forever.
-fn harden_and_prune_backup(backup: &std::path::Path) {
+pub(crate) fn harden_and_prune_backup(backup: &std::path::Path) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -415,7 +415,7 @@ fn harden_and_prune_backup(backup: &std::path::Path) {
 /// symlink or file at the temp path can't redirect or capture the write:
 /// `create_new` (O_EXCL) refuses an existing path, and the temp name is
 /// unpredictable (pid + nanos) so it can't be pre-created to block or hijack us.
-fn write_atomic(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -440,7 +440,7 @@ fn write_atomic(path: &std::path::Path, contents: &[u8]) -> std::io::Result<()> 
 /// Serialize a settings.json value and write it atomically, with the trailing
 /// newline conventional for text/JSON files (the user's file has one, so a
 /// round-trip stays byte-identical instead of stripping it).
-fn write_settings(path: &std::path::Path, root: &Value) -> Result<(), String> {
+pub(crate) fn write_settings(path: &std::path::Path, root: &Value) -> Result<(), String> {
     let pretty =
         serde_json::to_string_pretty(root).map_err(|e| format!("serialize settings.json: {e}"))?;
     write_atomic(path, format!("{pretty}\n").as_bytes())

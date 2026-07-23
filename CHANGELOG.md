@@ -2,6 +2,36 @@
 
 All notable changes to **rune**. Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.1.3] — 2026-07-24
+
+### Added
+- **Prompt playbooks** — save prompts you reuse and fire one two ways: seed a
+  **new** session with it from the header ▾, or insert it into a **Reply** to a
+  waiting session (still editable before you send). Add / edit / delete /
+  reorder the library from Settings. Nothing is auto-created; an empty library
+  just shows examples.
+- **Approve or deny a permission from the dashboard** — with the opt-in hooks
+  installed, a session rune hosts that's paused on a permission prompt shows
+  **Approve** / **Deny** buttons on its command-board row. Approve allows that
+  one action only (never "always allow"); Deny cancels it. Each re-checks that
+  the prompt is still open at click time, so a request you've already answered
+  in the tab never gets a stray keystroke.
+- **Cost in your status line (opt-in)** — a Settings toggle chains rune's
+  estimated session cost onto your **existing** `claude` status line command.
+  Your previous status line is preserved verbatim and restored exactly if you
+  turn the toggle off.
+- **Smart paste & drag-and-drop** — paste a screenshot from the clipboard or
+  drop files onto a session and rune hands `claude` the right thing: an image
+  attachment (saved privately under `~/.cache/rune/`), or single-quoted file
+  paths. `Ctrl+V` covers both; plain text still pastes as text.
+- The **Reply** box is now multi-line — **Enter** sends, **Shift+Enter** adds a
+  newline — so multi-step prompts go in as one message.
+
+### Changed
+- The needs-you queue now distinguishes **paused-at-a-permission** from
+  **your-turn** exactly (when the opt-in hooks are installed), instead of
+  treating both as idle.
+
 ## [0.1.2] — 2026-06-29
 
 ### Added
@@ -48,6 +78,7 @@ First public release — a native (GTK4 + VTE, no webview) Linux cockpit for Cla
 - **Reply from the dashboard** — feed a message to a hosted session without switching to it.
 - **Settings** (font, theme, GPU renderer), tab/project **persistence**, a `.deb` package, and a bespoke app icon.
 
+[0.1.3]: https://github.com/Ahmed7991/rune/releases/tag/v0.1.3
 [0.1.2]: https://github.com/Ahmed7991/rune/releases/tag/v0.1.2
 [0.1.1]: https://github.com/Ahmed7991/rune/releases/tag/v0.1.1
 [0.1.0]: https://github.com/Ahmed7991/rune/releases/tag/v0.1.0

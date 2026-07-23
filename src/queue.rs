@@ -146,6 +146,18 @@ pub fn need_is_waiting(need: Need) -> bool {
     matches!(need, Need::Blocked | Need::YourTurn | Need::JustFinished)
 }
 
+/// Click-time re-check before feeding a permission keystroke into a hosted
+/// session: from FRESH reads, is this session still live and still `Blocked`?
+/// The dialog may have been answered in its own TUI between render and click —
+/// the heartbeat flips to busy (or the hook phase moves on) and this stops
+/// returning true, so the stray keystroke is never sent.
+pub fn session_blocked_now(session_id: &str) -> bool {
+    status::live_sessions()
+        .iter()
+        .filter(|ls| ls.session_id == session_id)
+        .any(|ls| live_need(ls) == Need::Blocked)
+}
+
 /// Classify a session's need, preferring the hook state when it's the *fresher*
 /// signal (so a stale state file can't override a newer heartbeat, and a live
 /// "busy" heartbeat is never reported as blocked). Falls back to the busy/idle

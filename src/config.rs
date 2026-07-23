@@ -59,6 +59,15 @@ impl ProjectPreset {
     }
 }
 
+/// One saved prompt in the global playbook library. Fired either into a
+/// waiting session (via Reply) or as a fresh session's seed prompt.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Playbook {
+    pub name: String,
+    pub prompt: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Config {
@@ -72,6 +81,9 @@ pub struct Config {
     pub settings: Settings,
     /// Per-project launch presets, keyed by normalized project path.
     pub project_presets: HashMap<String, ProjectPreset>,
+    /// Global prompt playbooks, in display order. Never auto-seeded — an empty
+    /// library shows ghost examples in the manager instead.
+    pub playbooks: Vec<Playbook>,
 }
 
 impl Config {
@@ -94,6 +106,28 @@ impl Config {
         } else {
             self.project_presets.insert(key, preset);
         }
+    }
+
+    /// Move the playbook at `index` one slot up/down (display order = vec
+    /// order). Returns whether anything moved — out-of-range or at-the-edge
+    /// requests are no-ops.
+    pub fn move_playbook(&mut self, index: usize, up: bool) -> bool {
+        let len = self.playbooks.len();
+        if index >= len {
+            return false;
+        }
+        if up {
+            if index == 0 {
+                return false;
+            }
+            self.playbooks.swap(index - 1, index);
+        } else {
+            if index + 1 >= len {
+                return false;
+            }
+            self.playbooks.swap(index, index + 1);
+        }
+        true
     }
 }
 
@@ -256,5 +290,46 @@ mod tests {
         assert_eq!(cfg.project_presets.len(), 1);
         cfg.set_preset("/p", ProjectPreset::default());
         assert!(cfg.project_presets.is_empty(), "an all-default preset should be removed, not stored");
+    }
+
+    /// An old config (no `playbooks` key) must load with an empty library — no
+    /// auto-seeded examples (deleted-but-resurrected is worse than empty).
+    #[test]
+    fn old_config_without_playbooks_loads_empty() {
+        let cfg: Config = serde_json::from_str("{}").expect("empty config parses");
+        assert!(cfg.playbooks.is_empty());
+    }
+
+    #[test]
+    fn move_playbook_swaps_neighbours_and_respects_bounds() {
+        let mut cfg = Config::default();
+        for n in ["a", "b", "c"] {
+            cfg.playbooks.push(Playbook { name: n.into(), prompt: String::new() });
+        }
+        assert!(cfg.move_playbook(1, true), "b moves up");
+        let names: Vec<&str> = cfg.playbooks.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["b", "a", "c"]);
+        assert!(!cfg.move_playbook(0, true), "top can't move up");
+        assert!(!cfg.move_playbook(2, false), "bottom can't move down");
+        assert!(!cfg.move_playbook(9, false), "out of range is a no-op");
+        let names: Vec<&str> = cfg.playbooks.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["b", "a", "c"], "failed moves change nothing");
+    }
+
+    /// Playbooks round-trip through JSON preserving ORDER (vec order is the
+    /// display order — there is no separate sort key).
+    #[test]
+    fn playbooks_round_trip_in_order() {
+        let mut cfg = Config::default();
+        cfg.playbooks = vec![
+            Playbook { name: "review".into(), prompt: "Review the diff.".into() },
+            Playbook { name: "ship".into(), prompt: "Run tests,\nthen commit.".into() },
+        ];
+        let json = serde_json::to_string(&cfg).unwrap();
+        let back: Config = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.playbooks.len(), 2);
+        assert_eq!(back.playbooks[0].name, "review");
+        assert_eq!(back.playbooks[1].name, "ship");
+        assert_eq!(back.playbooks[1].prompt, "Run tests,\nthen commit.", "multiline prompts survive");
     }
 }

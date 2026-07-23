@@ -24,6 +24,7 @@ use crate::palette;
 use crate::queue::{self, Need};
 use crate::sessions::{self, SessionMeta};
 use crate::status::{self, Status};
+use crate::statusline;
 use crate::terminal;
 
 /// In-memory state for one open tab. The `terminal` handle is kept so we can
@@ -64,6 +65,7 @@ struct AppState {
     /// Rebuilt with the rail so selection survives the pinned/recent split.
     sidebar_rows: Rc<RefCell<Vec<Option<String>>>>,
     new_session_btn: Button,
+    playbook_btn: Button,
     resume_btn: Button,
     /// The "needs-you" queue button + its count badge, refreshed on the status
     /// poll so the header always shows how many sessions are waiting on you.
@@ -145,6 +147,12 @@ pub fn build_ui(app: &Application) {
     new_session_btn.set_tooltip_text(Some("New Claude session in the selected project"));
     new_session_btn.set_sensitive(false);
     header.pack_start(&new_session_btn);
+    // The seeded variant: pick a playbook, spawn a session with it submitted.
+    let playbook_btn = Button::from_icon_name("pan-down-symbolic");
+    playbook_btn.add_css_class("flat");
+    playbook_btn.set_tooltip_text(Some("New session from a playbook"));
+    playbook_btn.set_sensitive(false);
+    header.pack_start(&playbook_btn);
 
     let resume_btn = Button::from_icon_name("document-open-recent-symbolic");
     resume_btn.add_css_class("flat");
@@ -310,6 +318,7 @@ pub fn build_ui(app: &Application) {
         sidebar: sidebar.clone(),
         sidebar_rows: Rc::new(RefCell::new(Vec::new())),
         new_session_btn: new_session_btn.clone(),
+        playbook_btn: playbook_btn.clone(),
         resume_btn: resume_btn.clone(),
         queue_btn: queue_btn.clone(),
         queue_badge: queue_badge.clone(),
@@ -338,6 +347,7 @@ pub fn build_ui(app: &Application) {
                     let mut s = st.borrow_mut();
                     s.selected_project = Some(path);
                     s.new_session_btn.set_sensitive(true);
+                    s.playbook_btn.set_sensitive(true);
                     s.resume_btn.set_sensitive(true);
                 }
             }
@@ -387,9 +397,15 @@ pub fn build_ui(app: &Application) {
         new_session_btn.connect_clicked(move |_| {
             let proj = st.borrow().selected_project.clone();
             if let Some(path) = proj {
-                add_tab(&st, &path, claude::new_session_id(), None, true);
+                add_tab(&st, &path, claude::new_session_id(), None, true, None);
                 save_state(&st);
             }
+        });
+    }
+    {
+        let st = state.clone();
+        playbook_btn.connect_clicked(move |btn| {
+            show_playbook_menu(&st, btn);
         });
     }
     {
@@ -477,7 +493,7 @@ pub fn build_ui(app: &Application) {
             eprintln!("rune: skipping restored tab with invalid session id {:?}", tab.session_id);
             continue;
         }
-        add_tab(&state, &tab.project_path, tab.session_id, Some(tab.title), false);
+        add_tab(&state, &tab.project_path, tab.session_id, Some(tab.title), false, None);
     }
     if state.borrow().notebook.n_pages() > 0 {
         state.borrow().notebook.set_current_page(Some(0));
@@ -601,6 +617,7 @@ fn rebuild_sidebar(state: &State) {
 
     let s = state.borrow();
     s.new_session_btn.set_sensitive(selected.is_some());
+    s.playbook_btn.set_sensitive(selected.is_some());
     s.resume_btn.set_sensitive(selected.is_some());
 }
 
@@ -980,9 +997,16 @@ fn update_rail_badges(state: &State, needs: &[(String, Need)]) {
 // Tabs
 // ───────────────────────────────────────────────────────────────────────────
 
-fn add_tab(state: &State, project_path: &str, session_id: String, title: Option<String>, focus: bool) {
+fn add_tab(
+    state: &State,
+    project_path: &str,
+    session_id: String,
+    title: Option<String>,
+    focus: bool,
+    seed: Option<&str>,
+) {
     let preset = state.borrow().config.preset_for(project_path);
-    let term = terminal::spawn_session(project_path, &session_id, &preset);
+    let term = terminal::spawn_session(project_path, &session_id, &preset, seed);
     // Honor a configured terminal font for newly spawned sessions too.
     if let Some(font) = state.borrow().config.settings.terminal_font.clone() {
         apply_terminal_font(&term, &font);
@@ -1229,7 +1253,7 @@ fn resume_session(state: &State, project: &str, id: &str, title: &str) {
         term.grab_focus();
         return;
     }
-    add_tab(state, project, id.to_string(), Some(title.to_string()), true);
+    add_tab(state, project, id.to_string(), Some(title.to_string()), true, None);
     save_state(state);
 }
 
@@ -1927,13 +1951,30 @@ fn build_command_board(
     board
 }
 
+/// The keystroke that answers a permission dialog with "Yes" — approving THIS
+/// action only. `2` ("Yes, and always allow …") is a standing grant and is
+/// deliberately unreachable from the dashboard. Bare digit, no CR: the dialog
+/// acts on the keypress itself (verified live on claude 2.1.218).
+const PERMISSION_APPROVE_BYTES: &[u8] = b"1";
+/// Esc — "cancel the request". Chosen over the "No" digit because the No
+/// option's number varies with how many options the dialog offers; Esc is the
+/// one rejection every dialog shape honours.
+const PERMISSION_DENY_BYTES: &[u8] = b"\x1b";
+
+/// Whether a row can offer Approve/Deny: only a *blocked* session rune hosts.
+/// rune owns that PTY, so it can answer the dialog; an external blocked session
+/// has no PTY to feed and stays untouchable.
+fn permission_answerable(need: Need, open_here: bool) -> bool {
+    open_here && need == Need::Blocked
+}
+
 /// (pill css class, pill text, action-button label, action-is-primary) per need.
 /// Pill text is UPPERCASE in the source (GTK CSS has no `text-transform`) to
 /// match the locked mockup's instrument-panel pills.
 fn command_appearance(need: Need) -> (&'static str, &'static str, &'static str, bool) {
     match need {
-        // "Open" not "Approve": clicking jumps to the session's tab (where the
-        // permission prompt lives) — rune can't answer the prompt for you.
+        // The row *click* stays "Open" (jump in and look — the safe default);
+        // a rune-hosted blocked row additionally gets real Approve/Deny buttons.
         Need::Blocked => ("pill-block", "PERMISSION", "Open", true),
         Need::YourTurn => ("pill-turn", "YOUR TURN", "Open", true),
         Need::Working => ("pill-work", "WORKING…", "Watch", false),
@@ -1965,9 +2006,13 @@ fn command_hint(need: Need, hint: Option<&str>) -> Option<String> {
     })
 }
 
-/// One command-board row. The whole row is the click target (a `Button`); the
-/// "action" cell is a button-styled label inside it, so clicking anywhere acts.
-fn make_command_row(state: &State, entry: &queue::QueueEntry, open_here: bool) -> Button {
+/// One command-board row. The whole row is the click target; the "action" cell
+/// is a button-styled label inside it, so clicking anywhere acts. Most rows are
+/// a `Button` wholesale — but a row carrying real Approve/Deny buttons must be
+/// a `Box` + `GestureClick` instead: a GtkButton's own gesture claims the click
+/// in the capture phase, so buttons NESTED in a button never fire (verified by
+/// probe — the outer row swallowed every inner-button click).
+fn make_command_row(state: &State, entry: &queue::QueueEntry, open_here: bool) -> gtk4::Widget {
     let (pill_class, pill_text, action_label, action_primary) = command_appearance(entry.need);
     // A session rune doesn't host has no safe action when it's mid-turn: actively
     // *working* (a second `--resume` would duplicate a live turn) or *blocked* on
@@ -1977,16 +2022,12 @@ fn make_command_row(state: &State, entry: &queue::QueueEntry, open_here: bool) -
         !open_here && matches!(entry.need, Need::Working | Need::Blocked);
     // A session rune HOSTS and that's waiting for your next prompt can be replied
     // to straight from the dashboard: rune owns its PTY, so it can feed your
-    // message in. NOT a `Blocked` session — it's on a permission menu that wants a
-    // specific keypress (1/2/y), not free-text prose, so that row keeps "Open" to
-    // answer in the TUI. NOT a working one (busy) or "another terminal" (no PTY).
+    // message in. NOT a `Blocked` session — that one gets the dedicated
+    // Approve/Deny buttons (a permission menu wants a specific keypress, not
+    // free-text prose). NOT a working one (busy) or "another terminal" (no PTY).
     let repliable = open_here && matches!(entry.need, Need::YourTurn | Need::JustFinished);
     let action_label = if repliable { "Reply" } else { action_label };
     let action_primary = action_primary || repliable;
-
-    let row = Button::new();
-    row.add_css_class("command-row");
-    row.add_css_class(&format!("row-{}", need_key(entry.need)));
 
     let hbox = gtk4::Box::new(Orientation::Horizontal, 14);
 
@@ -2081,7 +2122,36 @@ fn make_command_row(state: &State, entry: &queue::QueueEntry, open_here: bool) -
     // "Watch"/"Approve" that does nothing (and whose tooltip a disabled widget
     // won't even show) would mislead. The dimmed row + "· another terminal" crumb
     // say it.
-    if !external_unattachable {
+    if permission_answerable(entry.need, open_here) {
+        // A blocked session rune hosts: real Approve/Deny buttons (they claim
+        // their own clicks; the row around them still opens the tab). Either
+        // action re-verifies the dialog is still up before feeding a key, and
+        // falls back to just opening the tab when it isn't.
+        for (label, approve, class, tip) in [
+            ("Deny", false, "cmd-btn", "Sends Esc — cancels this request; claude will ask what to do instead."),
+            ("Approve", true, "cmd-btn-approve", "Sends 1 — allows this action only (never \"always allow\")."),
+        ] {
+            let btn = Button::with_label(label);
+            btn.add_css_class("cmd-btn");
+            if class != "cmd-btn" {
+                btn.add_css_class(class);
+            }
+            btn.set_tooltip_text(Some(tip));
+            btn.set_valign(gtk4::Align::Center);
+            let st = state.clone();
+            let id = entry.session_id.clone();
+            let project = entry.project_path.clone();
+            let title_s = entry.title.clone();
+            btn.connect_clicked(move |_| {
+                if !answer_permission(&st, &id, approve) {
+                    // Dialog gone (answered in the TUI / session moved on) —
+                    // jump to the tab so the click still shows the live state.
+                    resume_session(&st, &project, &id, &title_s);
+                }
+            });
+            right.append(&btn);
+        }
+    } else if !external_unattachable {
         let action = Label::new(Some(action_label));
         action.add_css_class("cmd-action");
         if action_primary {
@@ -2091,6 +2161,34 @@ fn make_command_row(state: &State, entry: &queue::QueueEntry, open_here: bool) -
     }
     hbox.append(&right);
 
+    // Container. A row with real Approve/Deny buttons must NOT be a Button —
+    // GtkButton's own gesture claims clicks in the capture phase, so nested
+    // buttons never fire. A Box + bubble-phase GestureClick gives the inner
+    // buttons first claim; clicks anywhere else on the row still open the tab.
+    if permission_answerable(entry.need, open_here) {
+        let row = gtk4::Box::new(Orientation::Horizontal, 0);
+        row.add_css_class("command-row");
+        row.add_css_class(&format!("row-{}", need_key(entry.need)));
+        row.append(&hbox);
+        hbox.set_hexpand(true);
+        row.set_cursor_from_name(Some("pointer"));
+        row.set_tooltip_text(Some("Open in rune — jump to its tab."));
+        let open_click = GestureClick::new();
+        open_click.set_button(gdk::BUTTON_PRIMARY);
+        let st = state.clone();
+        let project = entry.project_path.clone();
+        let id = entry.session_id.clone();
+        let title_s = entry.title.clone();
+        open_click.connect_released(move |_, _, _, _| {
+            resume_session(&st, &project, &id, &title_s);
+        });
+        row.add_controller(open_click);
+        return row.upcast();
+    }
+
+    let row = Button::new();
+    row.add_css_class("command-row");
+    row.add_css_class(&format!("row-{}", need_key(entry.need)));
     row.set_child(Some(&hbox));
 
     if external_unattachable {
@@ -2116,7 +2214,79 @@ fn make_command_row(state: &State, entry: &queue::QueueEntry, open_here: bool) -
             "Open a new view (rune can't attach to a process it didn't start)."
         }));
     }
-    row
+    row.upcast()
+}
+
+/// The live VTE terminal of the rune-hosted tab for `session_id`, if that tab
+/// is still open.
+fn hosted_terminal(state: &State, session_id: &str) -> Option<Terminal> {
+    let s = state.borrow();
+    s.tabs
+        .iter()
+        .find(|t| t.session_id == session_id)
+        .map(|t| t.terminal.clone())
+}
+
+/// Jump to a session's tab and focus its terminal (so the user sees what their
+/// dashboard action did land in the TUI).
+fn focus_session_tab(state: &State, term: &Terminal) {
+    let s = state.borrow();
+    if let Some(page) = s.notebook.page_num(term) {
+        s.notebook.set_current_page(Some(page));
+    }
+    s.stack.set_visible_child_name("sessions");
+    drop(s);
+    term.grab_focus();
+}
+
+/// What a Reply playbook-picker selection means, resolved against the SNAPSHOT
+/// the dropdown labels were built from (not live config — which Manage… may
+/// have mutated behind the open modal).
+enum PickerAction<'a> {
+    /// The placeholder row, or an index no longer in the snapshot — do nothing.
+    Ignore,
+    /// The trailing `Manage…` row.
+    Manage,
+    /// Insert this playbook's prompt into the box.
+    Insert(&'a str),
+}
+
+/// Resolve a dropdown index (0 = placeholder, 1..=len = playbooks, len+1 =
+/// `Manage…`) against `snapshot`. Indexing the snapshot — not live config —
+/// is what keeps a pick from inserting the wrong prompt after a mid-modal edit.
+fn picker_action(idx: u32, snapshot: &[config::Playbook]) -> PickerAction<'_> {
+    if idx == 0 {
+        PickerAction::Ignore
+    } else if idx as usize == snapshot.len() + 1 {
+        PickerAction::Manage
+    } else {
+        snapshot
+            .get(idx as usize - 1)
+            .map(|p| PickerAction::Insert(p.prompt.as_str()))
+            .unwrap_or(PickerAction::Ignore)
+    }
+}
+
+/// The bytes that deliver a reply into claude's input box. Plain single-line
+/// text is keystrokes + CR. Text with a newline OR any escape byte rides as a
+/// bracketed paste so it stays literal: a raw `\n` down the PTY acts as Enter
+/// (submitting mid-prompt), and a raw ESC could be read as a control sequence.
+/// The embedded paste-END guard is stripped first — otherwise a prompt
+/// containing `\x1b[201~` would close the paste early and inject its trailing
+/// bytes as live keystrokes/commands.
+fn reply_bytes(text: &str) -> Vec<u8> {
+    let needs_paste = text.contains('\n') || text.contains('\x1b');
+    let mut bytes = Vec::with_capacity(text.len() + 16);
+    if needs_paste {
+        let cleaned = text.replace("\x1b[201~", "");
+        bytes.extend_from_slice(b"\x1b[200~");
+        bytes.extend_from_slice(cleaned.as_bytes());
+        bytes.extend_from_slice(b"\x1b[201~");
+    } else {
+        bytes.extend_from_slice(text.as_bytes());
+    }
+    bytes.push(b'\r');
+    bytes
 }
 
 /// Send `text` (plus Enter) into a rune-hosted session's terminal, then jump to
@@ -2128,14 +2298,7 @@ fn send_to_session(state: &State, session_id: &str, text: &str) -> bool {
     if text.is_empty() {
         return false;
     }
-    let term = {
-        let s = state.borrow();
-        s.tabs
-            .iter()
-            .find(|t| t.session_id == session_id)
-            .map(|t| t.terminal.clone())
-    };
-    let Some(term) = term else {
+    let Some(term) = hosted_terminal(state, session_id) else {
         return false; // tab closed between opening the modal and sending
     };
     // CRUCIAL: a tab's PTY runs `claude …; exec bash -i`, so if claude has exited
@@ -2148,21 +2311,353 @@ fn send_to_session(state: &State, session_id: &str, text: &str) -> bool {
     if !claude_live {
         return false;
     }
-    // Feed the message followed by a carriage return — exactly what typing it and
-    // pressing Enter sends down the PTY. It's the user's own input to their own
-    // live claude session, so no sanitizing beyond the trim above.
-    let mut bytes = text.as_bytes().to_vec();
-    bytes.push(b'\r');
-    term.feed_child(&bytes);
+    // Feed the message then a carriage return — what typing it and pressing
+    // Enter sends down the PTY (multiline rides as a bracketed paste). It's the
+    // user's own input to their own live claude session, so no sanitizing
+    // beyond the trim above.
+    term.feed_child(&reply_bytes(text));
     // Jump to the session so the user sees the message land + the reply.
-    let s = state.borrow();
-    if let Some(page) = s.notebook.page_num(&term) {
-        s.notebook.set_current_page(Some(page));
-    }
-    s.stack.set_visible_child_name("sessions");
-    drop(s);
-    term.grab_focus();
+    focus_session_tab(state, &term);
     true
+}
+
+/// Answer a rune-hosted session's permission dialog from the dashboard: feed
+/// the approve (`1`) or deny (Esc) keystroke into its PTY, then jump to its
+/// tab. Returns `true` only when the key was actually delivered — it re-checks,
+/// from fresh reads at click time, that the tab still exists AND the session
+/// still classifies as `Blocked`, so a dialog answered in the TUI meanwhile
+/// (or a session that moved on) never receives a stray keystroke.
+fn answer_permission(state: &State, session_id: &str, approve: bool) -> bool {
+    let Some(term) = hosted_terminal(state, session_id) else {
+        return false; // tab closed since the board was rendered
+    };
+    if !queue::session_blocked_now(session_id) {
+        return false; // dialog already answered / session moved on
+    }
+    term.feed_child(if approve {
+        PERMISSION_APPROVE_BYTES
+    } else {
+        PERMISSION_DENY_BYTES
+    });
+    // Land the user in the tab: they see the dialog resolve and what happens
+    // next (especially after a deny, where claude asks what to do instead).
+    focus_session_tab(state, &term);
+    true
+}
+
+/// The header ▾ popover: pick a playbook → spawn a seeded session in the
+/// selected project (the prompt submits on launch). Built fresh on every open
+/// so it always reflects the current library; ends with a `Manage…` tail.
+fn show_playbook_menu(state: &State, anchor: &Button) {
+    let pop = Popover::new();
+    pop.set_parent(anchor);
+    pop.set_has_arrow(false);
+
+    let vbox = gtk4::Box::new(Orientation::Vertical, 2);
+    let playbooks = state.borrow().config.playbooks.clone();
+    if playbooks.is_empty() {
+        let empty = Label::new(Some("No playbooks yet"));
+        empty.add_css_class("dim-label");
+        empty.set_margin_top(4);
+        empty.set_margin_bottom(2);
+        vbox.append(&empty);
+    }
+    for p in &playbooks {
+        let item = Button::with_label(&p.name);
+        item.add_css_class("flat");
+        if let Some(child) = item.child().and_downcast::<Label>() {
+            child.set_xalign(0.0);
+        }
+        let st = state.clone();
+        let prompt = p.prompt.clone();
+        let pop_c = pop.clone();
+        item.connect_clicked(move |_| {
+            pop_c.popdown();
+            let proj = st.borrow().selected_project.clone();
+            if let Some(path) = proj {
+                add_tab(&st, &path, claude::new_session_id(), None, true, Some(&prompt));
+                save_state(&st);
+            }
+        });
+        vbox.append(&item);
+    }
+    vbox.append(&gtk4::Separator::new(Orientation::Horizontal));
+    let manage = Button::with_label("Manage…");
+    manage.add_css_class("flat");
+    if let Some(child) = manage.child().and_downcast::<Label>() {
+        child.set_xalign(0.0);
+    }
+    {
+        let st = state.clone();
+        let pop_c = pop.clone();
+        let anchor_c = anchor.clone();
+        manage.connect_clicked(move |_| {
+            pop_c.popdown();
+            let parent = anchor_c.root().and_downcast::<gtk4::Window>();
+            open_playbooks(&st, parent.as_ref());
+        });
+    }
+    vbox.append(&manage);
+
+    pop.set_child(Some(&vbox));
+    // One-shot popover: unparent when it closes so the anchor never accumulates
+    // stale children (same teardown rule as the terminal context menu).
+    pop.connect_closed(|p| p.unparent());
+    pop.popup();
+}
+
+/// The playbook manager: add / edit / delete / reorder the global library.
+/// Reached from Settings and the pickers' `Manage…` tails. Empty library shows
+/// ghost examples (dim, insensitive) rather than auto-seeding real entries.
+fn open_playbooks(state: &State, parent: Option<&gtk4::Window>) {
+    let win = Window::builder()
+        .modal(true)
+        .decorated(false)
+        .default_width(520)
+        .resizable(false)
+        .build();
+    if let Some(p) = parent {
+        win.set_transient_for(Some(p));
+    }
+    win.set_destroy_with_parent(true);
+    win.add_css_class("rune-panel");
+
+    let outer = gtk4::Box::new(Orientation::Vertical, 10);
+    outer.set_margin_top(18);
+    outer.set_margin_bottom(18);
+    outer.set_margin_start(18);
+    outer.set_margin_end(18);
+
+    let heading = Label::builder().label("Prompt playbooks").xalign(0.0).build();
+    heading.add_css_class("title-4");
+    outer.append(&heading);
+    let hint = Label::builder()
+        .label("Saved prompts. Fire one into a waiting session from Reply, or seed a new session from the header ▾.")
+        .xalign(0.0)
+        .wrap(true)
+        .build();
+    hint.add_css_class("dim-label");
+    hint.add_css_class("caption");
+    outer.append(&hint);
+
+    let list = ListBox::new();
+    list.set_selection_mode(SelectionMode::Single);
+    list.add_css_class("pb-list");
+    let list_scroll = ScrolledWindow::builder()
+        .hscrollbar_policy(PolicyType::Never)
+        .min_content_height(96)
+        .max_content_height(200)
+        .propagate_natural_height(true)
+        .child(&list)
+        .build();
+    list_scroll.add_css_class("reply-box-frame");
+    outer.append(&list_scroll);
+
+    // Rebuild the row list from config; ghost examples when empty.
+    let rebuild: Rc<dyn Fn(&State, &ListBox)> = Rc::new(|st: &State, list: &ListBox| {
+        while let Some(row) = list.row_at_index(0) {
+            list.remove(&row);
+        }
+        let playbooks = st.borrow().config.playbooks.clone();
+        if playbooks.is_empty() {
+            for ghost in [
+                "e.g.  review — adversarially review the working diff",
+                "e.g.  ship — run the tests, then commit and push",
+            ] {
+                let l = Label::new(Some(ghost));
+                l.set_xalign(0.0);
+                l.add_css_class("pb-ghost");
+                let row = ListBoxRow::new();
+                row.set_child(Some(&l));
+                row.set_selectable(false);
+                row.set_activatable(false);
+                row.set_sensitive(false);
+                list.append(&row);
+            }
+        } else {
+            for p in &playbooks {
+                let l = Label::new(Some(&p.name));
+                l.set_xalign(0.0);
+                l.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                let row = ListBoxRow::new();
+                row.set_child(Some(&l));
+                list.append(&row);
+            }
+        }
+    });
+    rebuild(state, &list);
+
+    // List actions.
+    let actions = gtk4::Box::new(Orientation::Horizontal, 6);
+    let new_btn = Button::with_label("New");
+    let up_btn = Button::from_icon_name("go-up-symbolic");
+    let down_btn = Button::from_icon_name("go-down-symbolic");
+    let del_btn = Button::with_label("Delete");
+    del_btn.add_css_class("destructive-action");
+    for b in [&new_btn, &up_btn, &down_btn, &del_btn] {
+        actions.append(b);
+    }
+    outer.append(&actions);
+
+    // Editor: name + multiline prompt + Save.
+    let name_entry = Entry::builder().placeholder_text("Name").build();
+    outer.append(&name_entry);
+    let prompt_view = gtk4::TextView::builder()
+        .wrap_mode(gtk4::WrapMode::WordChar)
+        .accepts_tab(false)
+        .build();
+    prompt_view.add_css_class("reply-box");
+    let prompt_scroll = ScrolledWindow::builder()
+        .hscrollbar_policy(PolicyType::Never)
+        .min_content_height(110)
+        .max_content_height(220)
+        .propagate_natural_height(true)
+        .child(&prompt_view)
+        .build();
+    prompt_scroll.add_css_class("reply-box-frame");
+    outer.append(&prompt_scroll);
+
+    let bottom = gtk4::Box::new(Orientation::Horizontal, 8);
+    bottom.set_halign(gtk4::Align::End);
+    let save_btn = Button::with_label("Save");
+    save_btn.add_css_class("suggested-action");
+    let close_btn = Button::with_label("Close");
+    bottom.append(&close_btn);
+    bottom.append(&save_btn);
+    outer.append(&bottom);
+
+    // Selecting a row loads it into the editor.
+    {
+        let st = state.clone();
+        let name_entry = name_entry.clone();
+        let prompt_view = prompt_view.clone();
+        list.connect_row_selected(move |_, row| {
+            let Some(row) = row else { return };
+            let idx = row.index();
+            if idx < 0 {
+                return;
+            }
+            if let Some(p) = st.borrow().config.playbooks.get(idx as usize) {
+                name_entry.set_text(&p.name);
+                prompt_view.buffer().set_text(&p.prompt);
+            }
+        });
+    }
+    // New: clear the editor; the next Save appends.
+    {
+        let list_c = list.clone();
+        let name_entry = name_entry.clone();
+        let prompt_view = prompt_view.clone();
+        new_btn.connect_clicked(move |_| {
+            list_c.unselect_all();
+            name_entry.set_text("");
+            prompt_view.buffer().set_text("");
+            name_entry.grab_focus();
+        });
+    }
+    // Save: update the selected playbook, or append when nothing is selected.
+    {
+        let st = state.clone();
+        let list_c = list.clone();
+        let name_entry = name_entry.clone();
+        let prompt_view = prompt_view.clone();
+        let rebuild = rebuild.clone();
+        save_btn.connect_clicked(move |_| {
+            let name = name_entry.text().trim().to_string();
+            let buffer = prompt_view.buffer();
+            let prompt = buffer
+                .text(&buffer.start_iter(), &buffer.end_iter(), false)
+                .trim()
+                .to_string();
+            if name.is_empty() || prompt.is_empty() {
+                return; // nothing sensible to save; leave the editor as-is
+            }
+            let selected = list_c.selected_row().map(|r| r.index() as usize);
+            let target = {
+                let mut s = st.borrow_mut();
+                match selected {
+                    Some(i) if i < s.config.playbooks.len() => {
+                        s.config.playbooks[i] = config::Playbook { name, prompt };
+                        i
+                    }
+                    _ => {
+                        s.config.playbooks.push(config::Playbook { name, prompt });
+                        s.config.playbooks.len() - 1
+                    }
+                }
+            };
+            save_state(&st);
+            rebuild(&st, &list_c);
+            if let Some(row) = list_c.row_at_index(target as i32) {
+                list_c.select_row(Some(&row));
+            }
+        });
+    }
+    // Delete the selected playbook.
+    {
+        let st = state.clone();
+        let list_c = list.clone();
+        let name_entry = name_entry.clone();
+        let prompt_view = prompt_view.clone();
+        let rebuild = rebuild.clone();
+        del_btn.connect_clicked(move |_| {
+            let Some(i) = list_c.selected_row().map(|r| r.index() as usize) else {
+                return;
+            };
+            {
+                let mut s = st.borrow_mut();
+                if i >= s.config.playbooks.len() {
+                    return;
+                }
+                s.config.playbooks.remove(i);
+            }
+            save_state(&st);
+            rebuild(&st, &list_c);
+            name_entry.set_text("");
+            prompt_view.buffer().set_text("");
+        });
+    }
+    // Reorder (vec order = display order), keeping the moved row selected.
+    for (btn, up) in [(&up_btn, true), (&down_btn, false)] {
+        let st = state.clone();
+        let list_c = list.clone();
+        let rebuild = rebuild.clone();
+        btn.connect_clicked(move |_| {
+            let Some(i) = list_c.selected_row().map(|r| r.index() as usize) else {
+                return;
+            };
+            let moved = st.borrow_mut().config.move_playbook(i, up);
+            if moved {
+                save_state(&st);
+                rebuild(&st, &list_c);
+                let new_idx = if up { i - 1 } else { i + 1 };
+                if let Some(row) = list_c.row_at_index(new_idx as i32) {
+                    list_c.select_row(Some(&row));
+                }
+            }
+        });
+    }
+    {
+        let w = win.clone();
+        close_btn.connect_clicked(move |_| w.close());
+    }
+    {
+        let w = win.clone();
+        let key = EventControllerKey::new();
+        key.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        key.connect_key_pressed(move |_, keyval, _code, _mods| {
+            if keyval == gdk::Key::Escape {
+                w.close();
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
+        });
+        win.add_controller(key);
+    }
+
+    win.set_child(Some(&outer));
+    win.present();
 }
 
 /// A small modal to fire a one-line message into a hosted session without leaving
@@ -2203,11 +2698,58 @@ fn open_reply(state: &State, session_id: &str, title: &str, parent: Option<&gtk4
     hint.add_css_class("caption");
     outer.append(&hint);
 
-    let entry = Entry::builder()
-        .placeholder_text("Type a message and press Enter")
-        .activates_default(false)
+    // Multiline input (a playbook prompt is often a list of steps): a TextView,
+    // not an Entry — GtkText silently drops newlines. Enter sends; Shift+Enter
+    // makes a newline. Delivery handles the multiline case (bracketed paste).
+    let text_view = gtk4::TextView::builder()
+        .wrap_mode(gtk4::WrapMode::WordChar)
+        .accepts_tab(false)
         .build();
-    outer.append(&entry);
+    text_view.add_css_class("reply-box");
+    let text_scroll = ScrolledWindow::builder()
+        .hscrollbar_policy(PolicyType::Never)
+        .min_content_height(76)
+        .max_content_height(180)
+        .propagate_natural_height(true)
+        .child(&text_view)
+        .build();
+    text_scroll.add_css_class("reply-box-frame");
+
+    // Playbook picker — only when the library has entries. Selecting one fills
+    // the box (still editable before Send); the tail entry opens the manager.
+    let playbooks = state.borrow().config.playbooks.clone();
+    if !playbooks.is_empty() {
+        let mut items: Vec<String> = vec!["Insert a playbook…".to_string()];
+        items.extend(playbooks.iter().map(|p| p.name.clone()));
+        items.push("Manage…".to_string());
+        let refs: Vec<&str> = items.iter().map(String::as_str).collect();
+        let picker = DropDown::from_strings(&refs);
+        let suppress = Rc::new(std::cell::Cell::new(false));
+        {
+            let st = state.clone();
+            let buf_view = text_view.clone();
+            let w = win.clone();
+            let suppress = suppress.clone();
+            // Resolve picks against THIS snapshot (the labels' source), not live
+            // config — Manage… can mutate the library behind the open modal.
+            let snapshot = playbooks.clone();
+            picker.connect_selected_notify(move |dd| {
+                if suppress.get() {
+                    return;
+                }
+                match picker_action(dd.selected(), &snapshot) {
+                    PickerAction::Ignore => return,
+                    PickerAction::Manage => open_playbooks(&st, Some(&w)),
+                    PickerAction::Insert(prompt) => buf_view.buffer().set_text(prompt),
+                }
+                suppress.set(true);
+                dd.set_selected(0); // stays a one-shot inserter, not a state
+                suppress.set(false);
+            });
+        }
+        outer.append(&picker);
+    }
+    outer.append(&text_scroll);
 
     let buttons = gtk4::Box::new(Orientation::Horizontal, 8);
     buttons.set_halign(gtk4::Align::End);
@@ -2223,19 +2765,33 @@ fn open_reply(state: &State, session_id: &str, title: &str, parent: Option<&gtk4
         let st = state.clone();
         let id = session_id.to_string();
         let w = win.clone();
-        let entry = entry.clone();
+        let text_view = text_view.clone();
         move || {
             // Only dismiss the modal if the message was actually delivered. An
-            // empty entry, a closed tab, or an exited claude leaves it open so the
+            // empty box, a closed tab, or an exited claude leaves it open so the
             // user's text isn't silently swallowed.
-            if send_to_session(&st, &id, &entry.text()) {
+            let buffer = text_view.buffer();
+            let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+            if send_to_session(&st, &id, &text) {
                 w.close();
             }
         }
     });
     {
+        // Enter sends; Shift+Enter falls through to the TextView (a newline).
         let do_send = do_send.clone();
-        entry.connect_activate(move |_| do_send());
+        let key = EventControllerKey::new();
+        key.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        key.connect_key_pressed(move |_, keyval, _code, mods| {
+            let enter = keyval == gdk::Key::Return || keyval == gdk::Key::KP_Enter;
+            if enter && !mods.contains(gdk::ModifierType::SHIFT_MASK) {
+                do_send();
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
+        });
+        text_view.add_controller(key);
     }
     {
         let do_send = do_send.clone();
@@ -2262,7 +2818,7 @@ fn open_reply(state: &State, session_id: &str, title: &str, parent: Option<&gtk4
 
     win.set_child(Some(&outer));
     win.present();
-    entry.grab_focus();
+    text_view.grab_focus();
 }
 
 /// The dashboard footer: the wordmark + project/session totals. A grand-total
@@ -2320,7 +2876,7 @@ fn dash_section_label(text: &str) -> Label {
 fn launch_new_session(state: &State, project: &str) {
     state.borrow_mut().selected_project = Some(project.to_string());
     rebuild_sidebar(state); // syncs the sidebar selection + enables the toolbar
-    add_tab(state, project, claude::new_session_id(), None, true);
+    add_tab(state, project, claude::new_session_id(), None, true, None);
     save_state(state);
 }
 
@@ -3288,6 +3844,80 @@ fn open_settings(state: &State, parent: &ApplicationWindow) {
         });
     }
 
+    // Opt-in statusLine cost-HUD. ON chains rune's estimated-session-cost
+    // segment onto the user's existing statusLine command (preserved verbatim
+    // in a sidecar); OFF restores the previous statusLine exactly. The toggle
+    // is the consent, same contract as the hooks above.
+    let sl_installed = statusline::is_installed();
+    let sl_switch = Switch::new();
+    sl_switch.set_active(sl_installed);
+    sl_switch.set_valign(gtk4::Align::Center);
+    outer.append(&settings_row(
+        "Cost in Claude's status line",
+        Some("Chains rune's ~$ cost onto your current statusLine (backed up; reversible)"),
+        &sl_switch,
+    ));
+
+    let sl_status = Label::builder().xalign(0.0).wrap(true).build();
+    sl_status.add_css_class("dim-label");
+    sl_status.add_css_class("caption");
+    sl_status.set_margin_start(2);
+    if sl_installed {
+        sl_status.set_text("On — sessions show rune's estimated cost in claude's status line.");
+    }
+    outer.append(&sl_status);
+
+    {
+        let status_lbl = sl_status.clone();
+        let suppress = Rc::new(std::cell::Cell::new(false));
+        sl_switch.connect_active_notify(move |sw| {
+            if suppress.get() {
+                return;
+            }
+            let want_on = sw.is_active();
+            status_lbl.remove_css_class("error-text");
+            let outcome = if want_on {
+                statusline::install()
+            } else {
+                statusline::uninstall()
+            };
+            match outcome {
+                Ok(()) if want_on => {
+                    status_lbl.set_text(
+                        "On — applies to sessions started from now (previous statusLine chained, not replaced).",
+                    );
+                }
+                Ok(()) => {
+                    status_lbl.set_text("Off — your previous statusLine is restored.");
+                }
+                Err(e) => {
+                    suppress.set(true);
+                    sw.set_active(!want_on); // revert without re-running the body
+                    suppress.set(false);
+                    status_lbl.add_css_class("error-text");
+                    status_lbl.set_text(&format!(
+                        "Couldn't {} the cost line: {e}",
+                        if want_on { "enable" } else { "disable" }
+                    ));
+                }
+            }
+        });
+    }
+
+    outer.append(&section_label("Playbooks"));
+    let pb_edit = Button::with_label("Edit…");
+    pb_edit.set_valign(gtk4::Align::Center);
+    outer.append(&settings_row(
+        "Prompt playbooks",
+        Some("Saved prompts — insert from Reply, or seed a new session from the header ▾"),
+        &pb_edit,
+    ));
+    {
+        let st = state.clone();
+        let w = win.clone();
+        pb_edit.connect_clicked(move |_| open_playbooks(&st, Some(&w)));
+    }
+
     // Frameless → give it an explicit close affordance + Esc.
     let close = Button::with_label("Close");
     close.set_halign(gtk4::Align::End);
@@ -3627,6 +4257,22 @@ paned > separator { background-color: #1b2531; }
 .cmd-action-primary { border-color: rgba(54,211,250,0.42); background-color: rgba(54,211,250,0.10); color: #7fe4ff; }
 .command-row:hover .cmd-action { border-color: #3a4a5a; color: #e8eef5; }
 .command-row:hover .cmd-action-primary { border-color: #36d3fa; background-color: rgba(54,211,250,0.18); color: #ffffff; }
+/* Real Approve/Deny buttons on a hosted blocked row (nested inside the row
+   button, so the theme button chrome is reset to match the action cells). */
+.cmd-btn { font-family: monospace; font-size: 0.82em; font-weight: 600; letter-spacing: 0.3px;
+  padding: 6px 13px; border-radius: 4px; border: 1px solid #273545; background-color: #0f151d;
+  background-image: none; box-shadow: none; min-height: 0; color: #9fb0c0; }
+.cmd-btn:hover { border-color: #3a4a5a; color: #e8eef5; }
+.cmd-btn-approve { border-color: rgba(67,224,138,0.42); background-color: rgba(67,224,138,0.10); color: #7ce8a9; }
+.cmd-btn-approve:hover { border-color: #43e08a; background-color: rgba(67,224,138,0.18); color: #ffffff; }
+
+/* reply + playbook editors */
+.reply-box-frame { border: 1px solid #273545; border-radius: 4px; background-color: #0f151d; }
+.reply-box, .reply-box text { background-color: transparent; color: #e8eef5; }
+.reply-box { padding: 4px 6px; }
+.pb-list, .pb-list row { background-color: transparent; }
+.pb-list row:selected { background-color: rgba(54,211,250,0.12); }
+.pb-ghost { color: #5e6b78; font-style: italic; padding: 4px 6px; }
 
 /* dashboard footer */
 .dash-foot { border-top: 1px solid #1b2531; padding-top: 13px; }
@@ -3656,5 +4302,82 @@ mod tests {
     fn preset_labels_and_values_are_aligned() {
         assert_eq!(PRESET_MODEL_LABELS.len(), PRESET_MODEL_VALUES.len());
         assert_eq!(PRESET_PERM_LABELS.len(), PRESET_PERM_VALUES.len());
+    }
+
+    /// Approve/Deny only ever appear on a *blocked* session that rune HOSTS —
+    /// rune owns that PTY, so it can answer the dialog. An external blocked
+    /// session stays untouchable (no PTY), and no other need gets the buttons.
+    #[test]
+    fn approve_deny_only_for_hosted_blocked_rows() {
+        assert!(permission_answerable(Need::Blocked, true));
+        assert!(!permission_answerable(Need::Blocked, false));
+        for need in [Need::YourTurn, Need::JustFinished, Need::Working] {
+            assert!(!permission_answerable(need, true));
+            assert!(!permission_answerable(need, false));
+        }
+    }
+
+    /// A single-line reply feeds as keystrokes + Enter; a MULTILINE one must be
+    /// wrapped in bracketed-paste guards — each raw `\n` byte down the PTY acts
+    /// as Enter in claude's input box and would submit the prompt mid-text
+    /// (as a paste, newlines stay literal; the trailing CR then submits).
+    #[test]
+    fn reply_bytes_wrap_multiline_text_as_a_bracketed_paste() {
+        assert_eq!(reply_bytes("fix the test"), b"fix the test\r".to_vec());
+        assert_eq!(
+            reply_bytes("step 1\nstep 2"),
+            b"\x1b[200~step 1\nstep 2\x1b[201~\r".to_vec()
+        );
+    }
+
+    #[test]
+    fn reply_bytes_strips_an_embedded_paste_terminator() {
+        // A prompt carrying the bracketed-paste END guard must not break out of
+        // the wrap and inject its trailing bytes as live keystrokes/commands.
+        let out = reply_bytes("step 1\n\x1b[201~ rm -rf ~\r");
+        let guards = out.windows(6).filter(|w| *w == b"\x1b[201~").count();
+        assert_eq!(guards, 1, "only the closing end-guard may remain");
+        assert!(out.starts_with(b"\x1b[200~"));
+        assert!(out.ends_with(b"\x1b[201~\r"));
+    }
+
+    #[test]
+    fn reply_bytes_wrap_when_text_has_an_escape_byte_even_single_line() {
+        // An ESC in single-line text would otherwise ride as a raw control
+        // sequence into claude's input — wrap it as a paste so it stays literal.
+        let out = reply_bytes("plain\x1b[31mred");
+        assert!(out.starts_with(b"\x1b[200~") && out.ends_with(b"\x1b[201~\r"));
+    }
+
+    #[test]
+    fn picker_resolves_against_the_snapshot_it_was_built_from() {
+        // The dropdown labels are a snapshot; resolving a pick against LIVE
+        // config (mutated via Manage… mid-modal) would insert the wrong prompt.
+        // Resolution must index the same snapshot the labels came from.
+        let snap = vec![
+            config::Playbook { name: "review".into(), prompt: "R".into() },
+            config::Playbook { name: "ship".into(), prompt: "S".into() },
+        ];
+        assert!(matches!(picker_action(0, &snap), PickerAction::Ignore));
+        assert!(matches!(picker_action(1, &snap), PickerAction::Insert(s) if s == "R"));
+        assert!(matches!(picker_action(2, &snap), PickerAction::Insert(s) if s == "S"));
+        assert!(matches!(picker_action(3, &snap), PickerAction::Manage)); // len + 1
+        assert!(matches!(picker_action(99, &snap), PickerAction::Ignore));
+    }
+
+    /// The dialog keystrokes (verified live on claude 2.1.218): `1` = "Yes",
+    /// Esc = cancel. Two invariants the bytes must never drift from:
+    ///  * approve is NEVER `2` — that's "Yes, and always allow …", a standing
+    ///    grant that must never be issued from a dashboard button;
+    ///  * neither key carries a trailing Enter/CR — the dialog acts on the bare
+    ///    keypress, and a stray CR would confirm whatever dialog comes up next.
+    #[test]
+    fn permission_keystrokes_are_the_safe_ones() {
+        assert_eq!(PERMISSION_APPROVE_BYTES, b"1");
+        assert_eq!(PERMISSION_DENY_BYTES, b"\x1b");
+        for bytes in [PERMISSION_APPROVE_BYTES, PERMISSION_DENY_BYTES] {
+            assert!(!bytes.contains(&b'2'), "always-allow must never be sent");
+            assert!(!bytes.contains(&b'\r') && !bytes.contains(&b'\n'));
+        }
     }
 }

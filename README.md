@@ -29,9 +29,13 @@ rune is a desktop control room for [Claude Code](https://docs.anthropic.com/en/d
 - **Live status + notifications** — a per-tab dot (working / idle / not-running) read live from `~/.claude`, plus a desktop notification when a background session finishes.
 - **Cross-project "needs-you" queue** — every live Claude session on the machine (not just rune's tabs), classified and one header button away from anywhere.
 - **Ctrl-K quick-switcher** — a fuzzy palette over every project and recent session.
-- **Exact awaiting-input (opt-in)** — a consent-gated Settings toggle installs hooks into `~/.claude/settings.json` (backed up first, append-merged so your own hooks are untouched, fully reversible) so each row's state is *exact* — working (with the **task it's on** as a live hint), finished, your-turn — instead of guessed.
+- **Exact awaiting-input (opt-in)** — a consent-gated Settings toggle installs hooks into `~/.claude/settings.json` (backed up first, append-merged so your own hooks are untouched, fully reversible) so each row's state is *exact* — working (with the **task it's on** as a live hint), paused-at-a-permission, finished, your-turn — instead of guessed.
+- **Approve or deny from the dashboard** — when a session rune hosts is paused on a permission prompt, its row shows **Approve** / **Deny** buttons: Approve allows that one action (never "always allow"), Deny cancels it — answered straight from the board without switching tabs.
 - **Per-project launch presets** — each project remembers the **model** (Opus / Sonnet / Haiku / Fable) and **permission mode** (ask / accept-edits / plan / bypass) rune starts its sessions with. Right-click a project → **Launch settings…**.
-- **Reply from the dashboard** — a session rune hosts that's waiting on you gets a **Reply** action: type a message and it's fed straight into that session's terminal.
+- **Reply from the dashboard** — a session rune hosts that's waiting on you gets a **Reply** action: type a message (Enter sends, Shift+Enter for a newline) and it's fed straight into that session's terminal.
+- **Prompt playbooks** — save prompts you reuse, then fire one two ways: seed a **new** session with it (the header ▾), or insert it into a **Reply** to a waiting session. Manage the library from Settings.
+- **Smart paste & drag-and-drop** — paste a screenshot from the clipboard or drop a file onto a session and rune hands `claude` the right thing — an image attachment, or a quoted path — instead of raw bytes. `Ctrl+V` works for both.
+- **Cost in your status line (opt-in)** — a Settings toggle chains rune's estimated session cost onto your existing `claude` status line (your previous status line is preserved, and restored if you turn it off).
 - **Persistence** — your open tabs and projects come back (and resume) on the next launch. Config lives in `~/.config/rune/config.json`.
 
 ## Install

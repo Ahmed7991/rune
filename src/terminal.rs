@@ -41,16 +41,58 @@ fn preset_flags(preset: &ProjectPreset) -> String {
     flags
 }
 
+/// The full launch recipe for a session tab: the `bash -lc` command string and
+/// the positional-data argv that follows it (`$1` = session id, `$2` = the seed
+/// prompt when present). Everything user-controlled rides in the argv — the
+/// command text only ever contains fixed tokens + allowlisted preset flags.
+/// A resume NEVER seeds: re-entering an existing conversation with a stray
+/// prompt would fire it into old context (restore paths pass the seed through
+/// here, so the guard lives at the last hop, not in every caller).
+fn launch_spec(
+    session_id: &str,
+    resume: bool,
+    preset: &ProjectPreset,
+    seed: Option<&str>,
+) -> (String, Vec<String>) {
+    let flag = if resume { "--resume" } else { "--session-id" };
+    let extra = preset_flags(preset);
+    let seed = if resume { None } else { seed };
+    // `--` ends option parsing before the positional prompt, so a playbook that
+    // starts with `-` (e.g. "-p …") is a prompt, not an unknown flag — without
+    // it claude exits "unknown option" and the tab silently drops to bash
+    // (verified live on 2.1.218).
+    let tail = if seed.is_some() { " -- \"$2\"" } else { "" };
+    let command = format!(
+        "unset CLAUDECODE AI_AGENT ${{!CLAUDE_CODE_*}} 2>/dev/null; \
+         export TERM_PROGRAM=rune CLAUDE_CODE_NO_FLICKER=1 CLAUDE_CODE_FORCE_SYNC_OUTPUT=1; \
+         claude {flag} \"$1\"{extra}{tail}; exec bash -i"
+    );
+    let mut argv = vec![session_id.to_string()];
+    if let Some(s) = seed {
+        argv.push(s.to_string());
+    }
+    (command, argv)
+}
+
 /// Build and return a VTE terminal running `claude` for `project_path`, launched
 /// with the project's preset (`--model` / `--permission-mode`). Resumes
-/// `session_id` if a transcript exists, else starts it new.
-pub fn spawn_session(project_path: &str, session_id: &str, preset: &ProjectPreset) -> Terminal {
+/// `session_id` if a transcript exists, else starts it new — optionally seeded
+/// with an initial prompt (a playbook), submitted on launch. Verified on claude
+/// 2.1.195 and 2.1.218: `claude --session-id <id> "<prompt>"` starts an
+/// interactive session AND submits the prompt.
+pub fn spawn_session(
+    project_path: &str,
+    session_id: &str,
+    preset: &ProjectPreset,
+    seed: Option<&str>,
+) -> Terminal {
     let terminal = Terminal::new();
     terminal.set_scrollback_lines(100_000);
     terminal.set_hexpand(true);
     terminal.set_vexpand(true);
 
     wire_clipboard(&terminal);
+    crate::paste::wire_drop(&terminal);
 
     // Build the child command. Everything that must be true of claude's
     // environment is done in-shell, because VTE *merges* the spawn envv onto
@@ -62,32 +104,22 @@ pub fn spawn_session(project_path: &str, session_id: &str, preset: &ProjectPrese
     //  2. export the attribution + clean-repaint hints;
     //  3. resume or start the session, then drop to an interactive shell so a
     //     finished session doesn't take the tab down with it.
-    // The session id is the positional arg $1 — never interpolated into the
-    // script text — so a malformed/hostile id is data, never shell code.
-    // `-l` gives the login PATH (~/.local/bin, where `claude` lives).
-    let flag = if claude::transcript_exists(project_path, session_id) {
-        "--resume"
-    } else {
-        "--session-id"
-    };
-    // Preset flags are allowlisted constant tokens (see `preset_flags`); the
-    // session id stays the positional `$1` (data, never code).
-    let extra = preset_flags(preset);
-    let command = format!(
-        "unset CLAUDECODE AI_AGENT ${{!CLAUDE_CODE_*}} 2>/dev/null; \
-         export TERM_PROGRAM=rune CLAUDE_CODE_NO_FLICKER=1 CLAUDE_CODE_FORCE_SYNC_OUTPUT=1; \
-         claude {flag} \"$1\"{extra}; exec bash -i"
-    );
+    // The session id and seed prompt are the positional args $1/$2 — never
+    // interpolated into the script text — so hostile content is data, never
+    // shell code. `-l` gives the login PATH (~/.local/bin, where `claude` lives).
+    let resume = claude::transcript_exists(project_path, session_id);
+    let (command, data_argv) = launch_spec(session_id, resume, preset, seed);
+    let mut argv: Vec<&str> = vec!["/bin/bash", "-lc", command.as_str(), "bash"];
+    argv.extend(data_argv.iter().map(String::as_str));
 
     let project_for_err = project_path.to_string();
     // Explicit ABSOLUTE working directory — a relative "." would resolve to the
     // launcher dir / $HOME, not the project. The child
     // inherits rune's env; the script above scrubs and sets what matters.
-    // argv tail: $0=bash, $1=session_id (data only).
     terminal.spawn_async(
         PtyFlags::DEFAULT,
         Some(project_path),
-        &["/bin/bash", "-lc", command.as_str(), "bash", session_id],
+        &argv,
         &[],
         glib::SpawnFlags::DEFAULT,
         || {},
@@ -103,8 +135,12 @@ pub fn spawn_session(project_path: &str, session_id: &str, preset: &ProjectPrese
     terminal
 }
 
-/// Conventional terminal copy/paste: Ctrl+Shift+C/V (VTE binds no clipboard
-/// keys by default) plus a right-click Copy/Paste menu. Lifted from the spike.
+/// Conventional terminal copy/paste (VTE binds no clipboard keys by default):
+/// Ctrl+Shift+C copies; Ctrl+V *and* Ctrl+Shift+V run the content-aware paste
+/// (`paste::smart_paste` — files/images become quoted paths, text stays text),
+/// plus a right-click Copy/Paste menu. Intercepting plain Ctrl+V costs the
+/// "literal ^V" terminal nicety, but it's the key Claude Code itself advertises
+/// for image paste — in a claude cockpit it must Just Work.
 fn wire_clipboard(terminal: &Terminal) {
     let key = EventControllerKey::new();
     key.set_propagation_phase(PropagationPhase::Capture);
@@ -114,14 +150,14 @@ fn wire_clipboard(terminal: &Terminal) {
         #[upgrade_or]
         glib::Propagation::Proceed,
         move |_, keyval, _code, state| {
-            let ctrl_shift = state.contains(gdk::ModifierType::CONTROL_MASK)
-                && state.contains(gdk::ModifierType::SHIFT_MASK);
-            if ctrl_shift && (keyval == gdk::Key::C || keyval == gdk::Key::c) {
+            let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+            let shift = state.contains(gdk::ModifierType::SHIFT_MASK);
+            if ctrl && shift && (keyval == gdk::Key::C || keyval == gdk::Key::c) {
                 terminal.copy_clipboard_format(Format::Text);
                 return glib::Propagation::Stop;
             }
-            if ctrl_shift && (keyval == gdk::Key::V || keyval == gdk::Key::v) {
-                terminal.paste_clipboard();
+            if ctrl && (keyval == gdk::Key::V || keyval == gdk::Key::v) {
+                crate::paste::smart_paste(&terminal);
                 return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed
@@ -140,7 +176,7 @@ fn wire_clipboard(terminal: &Terminal) {
     paste.connect_activate(glib::clone!(
         #[weak]
         terminal,
-        move |_, _| terminal.paste_clipboard()
+        move |_, _| crate::paste::smart_paste(&terminal)
     ));
     actions.add_action(&copy);
     actions.add_action(&paste);
@@ -208,6 +244,40 @@ mod tests {
         assert_eq!(preset_flags(&preset(None, Some("plan; curl evil"))), "");
         // "default" is not in the permission allowlist (it's implicit) → not passed.
         assert_eq!(preset_flags(&preset(None, Some("default"))), "");
+    }
+
+    #[test]
+    fn seeded_new_session_passes_the_prompt_as_positional_2() {
+        let (cmd, argv) = launch_spec("sid-1", false, &preset(Some("opus"), None), Some("Review the diff."));
+        // The prompt rides as `$2` — data in argv, never text in the command.
+        assert!(cmd.contains("claude --session-id \"$1\" --model opus -- \"$2\";"), "got: {cmd}");
+        assert_eq!(argv, vec!["sid-1".to_string(), "Review the diff.".to_string()]);
+    }
+
+    #[test]
+    fn unseeded_new_session_has_no_positional_2() {
+        let (cmd, argv) = launch_spec("sid-1", false, &preset(None, None), None);
+        assert!(cmd.contains("claude --session-id \"$1\";"), "got: {cmd}");
+        assert!(!cmd.contains("$2"));
+        assert_eq!(argv, vec!["sid-1".to_string()]);
+    }
+
+    #[test]
+    fn resume_never_seeds_even_when_a_prompt_is_supplied() {
+        // Resuming re-enters an existing conversation — a seed there would fire
+        // a stray prompt into old context. The spec must drop it entirely.
+        let (cmd, argv) = launch_spec("sid-1", true, &preset(None, None), Some("stray"));
+        assert!(cmd.contains("claude --resume \"$1\";"), "got: {cmd}");
+        assert!(!cmd.contains("$2"));
+        assert_eq!(argv, vec!["sid-1".to_string()]);
+    }
+
+    #[test]
+    fn hostile_seed_text_stays_out_of_the_command_string() {
+        let hostile = "\"; rm -rf ~; echo \"pwned";
+        let (cmd, argv) = launch_spec("sid-1", false, &preset(None, None), Some(hostile));
+        assert!(!cmd.contains("rm -rf"), "seed must never be interpolated into shell text");
+        assert_eq!(argv[1], hostile, "seed rides verbatim as data");
     }
 
     #[test]
