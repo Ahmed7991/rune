@@ -86,4 +86,56 @@ enum ClaudeCLI {
 
     /// The official installer command, offered in the onboarding screen.
     static let installCommand = "curl -fsSL https://claude.ai/install.sh | bash"
+
+    /// Runs the official installer with two additions:
+    ///  * a temporary CURL_HOME whose .curlrc makes the installer's own curl
+    ///    abort a stalled transfer (no progress for 30 s) and retry it, instead
+    ///    of hanging forever on a dead connection;
+    ///  * a live progress line, since the installer downloads ~340 MB silently.
+    static let installScript = #"""
+    printf '\033[1mInstalling Claude Code\033[0m\n'
+    printf 'Running the official installer: curl -fsSL https://claude.ai/install.sh | bash\n\n'
+    base=https://downloads.claude.ai/claude-code-releases
+    case "$(uname -m)" in arm64) plat=darwin-arm64 ;; *) plat=darwin-x64 ;; esac
+    rune_tmp=$(mktemp -d)
+    printf 'speed-limit = 1024\nspeed-time = 30\nconnect-timeout = 20\nretry = 3\nretry-delay = 2\n' > "$rune_tmp/.curlrc"
+    export CURL_HOME="$rune_tmp"
+    ver=$(curl -fsSL --max-time 20 "$base/latest" 2>/dev/null)
+    total=$(curl -fsSL --max-time 20 "$base/$ver/manifest.json" 2>/dev/null | tr -d '\n ' | grep -o "\"$plat\":{[^}]*" | grep -o '"size":[0-9]*' | grep -o '[0-9]*$')
+    file="$HOME/.claude/downloads/claude-$ver-$plat"
+    (
+      last=-1; still=0; seen=0
+      while sleep 2; do
+        f=""
+        for c in "$file" "$file.zst"; do [ -f "$c" ] && f="$c"; done
+        if [ -z "$f" ]; then [ $seen = 1 ] && exit 0; continue; fi
+        seen=1
+        s=$(stat -f%z "$f" 2>/dev/null || echo 0)
+        if [ "$s" = "$last" ]; then still=$((still + 2)); else still=0; fi
+        last=$s
+        mb=$((s / 1048576))
+        if [ -n "$total" ] && [ "$f" = "$file" ] && [ "$s" -ge "$total" ]; then
+          printf '\r  Downloaded %d MB — verifying and setting up…                    \n' "$mb"; exit 0
+        fi
+        pct=""
+        [ -n "$total" ] && [ "$f" = "$file" ] && pct=" ($((s * 100 / total))%)"
+        if [ $still -ge 20 ]; then
+          printf '\r  Downloaded %d MB%s — waiting on the network (retries automatically)…   ' "$mb" "$pct"
+        else
+          printf '\r  Downloading… %d MB%s                                                  ' "$mb" "$pct"
+        fi
+      done
+    ) &
+    rune_watch=$!
+    curl -fsSL https://claude.ai/install.sh | bash
+    rune_status=$?
+    kill $rune_watch 2>/dev/null; wait $rune_watch 2>/dev/null
+    rm -rf "$rune_tmp"; unset CURL_HOME
+    printf '\n'
+    if [ $rune_status = 0 ]; then
+      printf '\033[1;32m✓ Claude Code is installed.\033[0m rune picks it up automatically — close this tab with ⌘W and start a session.\n'
+    else
+      printf '\033[1;31m✗ The installer stopped (exit %d).\033[0m Check your connection, then press ⌘W and click Install again.\n' $rune_status
+    fi
+    """#
 }

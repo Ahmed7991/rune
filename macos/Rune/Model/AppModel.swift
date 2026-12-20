@@ -74,6 +74,7 @@ final class AppModel {
     /// Cheap per-tick work: scan hosted screens for permission dialogs and
     /// re-run the (cached, incremental) snapshot so time-based states age.
     private func tick() {
+        checkForClaude()
         var changed = false
         for s in sessions where s.isRunning {
             let p = s.scanForPermissionPrompt()
@@ -243,6 +244,26 @@ final class AppModel {
         sessions.append(s)
         ensureStarted(s)
         selection = .session(s.id)
+    }
+
+    static let installerTitle = "Install Claude Code"
+
+    var installerSession: HostedSession? {
+        sessions.first { $0.title == Self.installerTitle && $0.kind != .claude && $0.isRunning }
+    }
+
+    func installClaude() {
+        if let s = installerSession { selection = .session(s.id); return }
+        runCommandSession(title: Self.installerTitle, command: ClaudeCLI.installScript)
+    }
+
+    /// Cheap check (no shell) for a freshly installed `claude`, so the
+    /// dashboard updates on its own once an install finishes.
+    private func checkForClaude() {
+        guard claudePath == nil else { return }
+        let candidates = ["\(Paths.home.path)/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
+        guard candidates.contains(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return }
+        claudePath = ClaudeCLI.locate(refresh: true)
     }
 
     func closeSession(_ id: String, terminate: Bool = true) {

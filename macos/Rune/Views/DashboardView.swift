@@ -290,10 +290,17 @@ private struct InstallClaudeBanner: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    Button("Install Claude Code…") {
-                        model.runCommandSession(title: "Install Claude Code", command: ClaudeCLI.installCommand)
+                    if let installer = model.installerSession {
+                        Button {
+                            model.selection = .session(installer.id)
+                        } label: {
+                            HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Installing — Show Progress") }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    } else {
+                        Button("Install Claude Code…") { model.installClaude() }
+                            .buttonStyle(.borderedProminent)
                     }
-                    .buttonStyle(.borderedProminent)
                     Button("Check Again") {
                         DispatchQueue.global().async {
                             let p = ClaudeCLI.locate(refresh: true)
