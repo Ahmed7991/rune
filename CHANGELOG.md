@@ -2,6 +2,16 @@
 
 All notable changes to **rune**. Format based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Added
+- **Native macOS app** (`macos/`), written in Swift:
+  - **Interface:** AppKit window and toolbar with SwiftUI views; SwiftTerm terminals rendered with Metal.
+  - **Notifications:** actionable, with Approve / Deny / Reply.
+  - **System integration:** menu bar item, Dock badge and Dock menu, Shortcuts and Spotlight intents, open at login.
+  - **Status:** FSEvents-driven live updates. For hosted sessions, permission prompts are detected from the terminal screen, so this works without hooks.
+  - **Integrations:** hooks and the cost status line now run through a bundled `rune-helper` binary, so Node.js is no longer required.
+
 ## [0.1.3] — 2026-07-24
 
 ### Added

@@ -38,6 +38,18 @@ rune is a desktop control room for [Claude Code](https://docs.anthropic.com/en/d
 - **Cost in your status line (opt-in)** — a Settings toggle chains rune's estimated session cost onto your existing `claude` status line (your previous status line is preserved, and restored if you turn it off).
 - **Persistence** — your open tabs and projects come back (and resume) on the next launch. Config lives in `~/.config/rune/config.json`.
 
+## macOS
+
+A native Mac version, built in Swift with AppKit, SwiftUI and SwiftTerm, lives in [`macos/`](./macos/README.md). It adds:
+- actionable notifications (Approve / Deny / Reply);
+- a menu bar item and a Dock badge;
+- Shortcuts and Spotlight actions;
+- instant FSEvents-based status.
+
+```bash
+cd macos && ./build.sh --install
+```
+
 ## Install
 
 You need the official [`claude`](https://docs.anthropic.com/en/docs/claude-code) CLI on your `PATH` — rune drives it.
