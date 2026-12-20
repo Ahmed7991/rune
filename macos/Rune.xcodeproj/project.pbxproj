@@ -1,0 +1,487 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000000000000000000B01 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000P02 /* SwiftTerm */; };
+		A10000000000000000000B02 /* rune-helper in Embed Helper */ = {isa = PBXBuildFile; fileRef = A10000000000000000000F02 /* rune-helper */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A10000000000000000000C01 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000T02;
+			remoteInfo = "rune-helper";
+		};
+		A10000000000000000000C02 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000T01;
+			remoteInfo = Rune;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A10000000000000000000H01 /* Embed Helper */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 6;
+			files = (
+				A10000000000000000000B02 /* rune-helper in Embed Helper */,
+			);
+			name = "Embed Helper";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		A10000000000000000000F01 /* Rune.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Rune.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000F02 /* rune-helper */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "rune-helper"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000F03 /* RuneTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RuneTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		A10000000000000000000S01 /* Rune */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Rune; sourceTree = "<group>"; };
+		A10000000000000000000S02 /* Shared */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
+		A10000000000000000000S03 /* Helper */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Helper; sourceTree = "<group>"; };
+		A10000000000000000000S04 /* RuneTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = RuneTests; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A10000000000000000000R01 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000B01 /* SwiftTerm in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000R02 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000R03 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A10000000000000000000G01 = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000S01 /* Rune */,
+				A10000000000000000000S02 /* Shared */,
+				A10000000000000000000S03 /* Helper */,
+				A10000000000000000000S04 /* RuneTests */,
+				A10000000000000000000G02 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A10000000000000000000G02 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000F01 /* Rune.app */,
+				A10000000000000000000F02 /* rune-helper */,
+				A10000000000000000000F03 /* RuneTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A10000000000000000000T01 /* Rune */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000L02 /* Build configuration list for PBXNativeTarget "Rune" */;
+			buildPhases = (
+				A10000000000000000000Q01 /* Sources */,
+				A10000000000000000000R01 /* Frameworks */,
+				A10000000000000000000E01 /* Resources */,
+				A10000000000000000000H01 /* Embed Helper */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A10000000000000000000D01 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A10000000000000000000S01 /* Rune */,
+				A10000000000000000000S02 /* Shared */,
+			);
+			name = Rune;
+			packageProductDependencies = (
+				A10000000000000000000P02 /* SwiftTerm */,
+			);
+			productName = Rune;
+			productReference = A10000000000000000000F01 /* Rune.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A10000000000000000000T02 /* rune-helper */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000L03 /* Build configuration list for PBXNativeTarget "rune-helper" */;
+			buildPhases = (
+				A10000000000000000000Q02 /* Sources */,
+				A10000000000000000000R02 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A10000000000000000000S02 /* Shared */,
+				A10000000000000000000S03 /* Helper */,
+			);
+			name = "rune-helper";
+			packageProductDependencies = (
+			);
+			productName = "rune-helper";
+			productReference = A10000000000000000000F02 /* rune-helper */;
+			productType = "com.apple.product-type.tool";
+		};
+		A10000000000000000000T03 /* RuneTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000L04 /* Build configuration list for PBXNativeTarget "RuneTests" */;
+			buildPhases = (
+				A10000000000000000000Q03 /* Sources */,
+				A10000000000000000000R03 /* Frameworks */,
+				A10000000000000000000E02 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A10000000000000000000D02 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A10000000000000000000S04 /* RuneTests */,
+			);
+			name = RuneTests;
+			packageProductDependencies = (
+			);
+			productName = RuneTests;
+			productReference = A10000000000000000000F03 /* RuneTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A10000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					A10000000000000000000T01 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					A10000000000000000000T02 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					A10000000000000000000T03 = {
+						CreatedOnToolsVersion = 27.0;
+						TestTargetID = A10000000000000000000T01;
+					};
+				};
+			};
+			buildConfigurationList = A10000000000000000000L01 /* Build configuration list for PBXProject "Rune" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A10000000000000000000G01;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A10000000000000000000P01 /* XCRemoteSwiftPackageReference "SwiftTerm" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A10000000000000000000G02 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A10000000000000000000T01 /* Rune */,
+				A10000000000000000000T02 /* rune-helper */,
+				A10000000000000000000T03 /* RuneTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A10000000000000000000E01 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000E02 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A10000000000000000000Q01 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000Q02 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000Q03 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A10000000000000000000D01 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000T02 /* rune-helper */;
+			targetProxy = A10000000000000000000C01 /* PBXContainerItemProxy */;
+		};
+		A10000000000000000000D02 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000T01 /* Rune */;
+			targetProxy = A10000000000000000000C02 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		A10000000000000000000X01 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.2.0;
+				CURRENT_PROJECT_VERSION = 1;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A10000000000000000000X02 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.2.0;
+				CURRENT_PROJECT_VERSION = 1;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		A10000000000000000000X03 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = rune;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "rune reads your projects' git branch and starts Claude Code sessions inside project folders you choose.";
+				INFOPLIST_KEY_NSDesktopFolderUsageDescription = "rune reads your projects' git branch and starts Claude Code sessions inside project folders you choose.";
+				INFOPLIST_KEY_NSDownloadsFolderUsageDescription = "rune starts Claude Code sessions inside project folders you choose.";
+				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "rune starts Claude Code sessions inside project folders you choose.";
+				INFOPLIST_KEY_NSNetworkVolumesUsageDescription = "rune starts Claude Code sessions inside project folders you choose.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Ahmed7991 · MIT License";
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.ahmed7991.rune;
+				PRODUCT_NAME = Rune;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		A10000000000000000000X04 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = rune;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSDocumentsFolderUsageDescription = "rune reads your projects' git branch and starts Claude Code sessions inside project folders you choose.";
+				INFOPLIST_KEY_NSDesktopFolderUsageDescription = "rune reads your projects' git branch and starts Claude Code sessions inside project folders you choose.";
+				INFOPLIST_KEY_NSDownloadsFolderUsageDescription = "rune starts Claude Code sessions inside project folders you choose.";
+				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "rune starts Claude Code sessions inside project folders you choose.";
+				INFOPLIST_KEY_NSNetworkVolumesUsageDescription = "rune starts Claude Code sessions inside project folders you choose.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Ahmed7991 · MIT License";
+				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.ahmed7991.rune;
+				PRODUCT_NAME = Rune;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
+		A10000000000000000000X05 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ENABLE_HARDENED_RUNTIME = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		A10000000000000000000X06 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ENABLE_HARDENED_RUNTIME = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		A10000000000000000000X07 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.ahmed7991.rune.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Rune.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Rune";
+			};
+			name = Debug;
+		};
+		A10000000000000000000X08 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.ahmed7991.rune.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Rune.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Rune";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A10000000000000000000L01 /* Build configuration list for PBXProject "Rune" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000X01 /* Debug */,
+				A10000000000000000000X02 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000000000000000000L02 /* Build configuration list for PBXNativeTarget "Rune" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000X03 /* Debug */,
+				A10000000000000000000X04 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000000000000000000L03 /* Build configuration list for PBXNativeTarget "rune-helper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000X05 /* Debug */,
+				A10000000000000000000X06 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000000000000000000L04 /* Build configuration list for PBXNativeTarget "RuneTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000X07 /* Debug */,
+				A10000000000000000000X08 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A10000000000000000000P01 /* XCRemoteSwiftPackageReference "SwiftTerm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/migueldeicaza/SwiftTerm";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.99.6;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A10000000000000000000P02 /* SwiftTerm */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000P01 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
+			productName = SwiftTerm;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = A10000000000000000000001 /* Project object */;
+}
