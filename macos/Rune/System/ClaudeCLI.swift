@@ -87,55 +87,99 @@ enum ClaudeCLI {
     /// The official installer command, offered in the onboarding screen.
     static let installCommand = "curl -fsSL https://claude.ai/install.sh | bash"
 
-    /// Runs the official installer with two additions:
-    ///  * a temporary CURL_HOME whose .curlrc makes the installer's own curl
-    ///    abort a stalled transfer (no progress for 30 s) and retry it, instead
-    ///    of hanging forever on a dead connection;
-    ///  * a live progress line, since the installer downloads ~340 MB silently.
+    /// Installs Claude Code the way https://claude.ai/install.sh does
+    /// (latest version → manifest → download → SHA-256 check →
+    /// `claude install`), with a download that survives a flaky connection.
+    /// The official script fetches ~340 MB in one silent `curl` and throws the
+    /// file away if the connection drops, so on a slow or unstable network it
+    /// can never finish. Here the binary is downloaded to a `.part` file that
+    /// is resumed (`curl -C -`) after a stall or drop, kept between attempts,
+    /// and only used once its checksum matches the release manifest. It runs
+    /// under /bin/bash whatever the user's login shell is.
     static let installScript = #"""
-    printf '\033[1mInstalling Claude Code\033[0m\n'
-    printf 'Running the official installer: curl -fsSL https://claude.ai/install.sh | bash\n\n'
+    /bin/bash -s <<'RUNE_INSTALL'
+    set -u
     base=https://downloads.claude.ai/claude-code-releases
-    case "$(uname -m)" in arm64) plat=darwin-arm64 ;; *) plat=darwin-x64 ;; esac
-    rune_tmp=$(mktemp -d)
-    printf 'speed-limit = 1024\nspeed-time = 30\nconnect-timeout = 20\nretry = 3\nretry-delay = 2\n' > "$rune_tmp/.curlrc"
-    export CURL_HOME="$rune_tmp"
-    ver=$(curl -fsSL --max-time 20 "$base/latest" 2>/dev/null)
-    total=$(curl -fsSL --max-time 20 "$base/$ver/manifest.json" 2>/dev/null | tr -d '\n ' | grep -o "\"$plat\":{[^}]*" | grep -o '"size":[0-9]*' | grep -o '[0-9]*$')
-    file="$HOME/.claude/downloads/claude-$ver-$plat"
+    dir="$HOME/.claude/downloads"
+    watch=""
+    stop_progress() {
+      if [ -n "$watch" ]; then kill "$watch" 2>/dev/null; wait "$watch" 2>/dev/null; watch=""; fi
+    }
+    trap stop_progress EXIT
+    fail() {
+      stop_progress
+      printf '\n\n\033[1;31m✗ %s\033[0m\n' "$1"
+      printf '%s\n' "${2:-Check your connection, then press ⌘W and click Install again.}"
+      exit 1
+    }
+    get() { curl -fsSL --connect-timeout 20 --max-time 60 --retry 3 --retry-delay 2 "$1" 2>/dev/null; }
+
+    printf '\033[1mInstalling Claude Code\033[0m\n'
+    printf 'From Anthropic’s release server (downloads.claude.ai), the same steps as\n'
+    printf 'claude.ai/install.sh, with a download that resumes if the connection drops.\n\n'
+
+    case "$(uname -m)" in
+      arm64) plat=darwin-arm64 ;;
+      *) plat=darwin-x64; [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ] && plat=darwin-arm64 ;;
+    esac
+    ver=$(get "$base/latest")
+    [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || fail "Couldn’t reach downloads.claude.ai."
+    entry=$(get "$base/$ver/manifest.json" | tr -d '\n\r\t ' | grep -o "\"$plat\":{[^{}]*")
+    sum=$(printf '%s' "$entry" | grep -o '"checksum":"[a-f0-9]\{64\}"' | grep -o '[a-f0-9]\{64\}')
+    size=$(printf '%s' "$entry" | grep -o '"size":[0-9]*' | grep -o '[0-9]*$')
+    [ -n "$sum" ] && [ -n "$size" ] || fail "Couldn’t read the release manifest for $plat."
+
+    mkdir -p "$dir"
+    bin="$dir/claude-$ver-$plat"
+    part="$bin.part"
+    for f in "$dir"/claude-*.part; do [ "$f" != "$part" ] && rm -f "$f"; done
+    have() { if [ -f "$part" ]; then stat -f%z "$part"; else echo 0; fi; }
+    total_mb=$((size / 1048576))
+    printf 'Version %s for %s · %d MB\n\n' "$ver" "$plat" "$total_mb"
+    [ "$(have)" -gt 0 ] && printf 'Resuming the earlier download.\n'
+
     (
-      last=-1; still=0; seen=0
-      while sleep 2; do
-        f=""
-        for c in "$file" "$file.zst"; do [ -f "$c" ] && f="$c"; done
-        if [ -z "$f" ]; then [ $seen = 1 ] && exit 0; continue; fi
-        seen=1
-        s=$(stat -f%z "$f" 2>/dev/null || echo 0)
-        if [ "$s" = "$last" ]; then still=$((still + 2)); else still=0; fi
+      last=-1; still=0
+      while :; do
+        s=$(have)
+        if [ "$s" = "$last" ]; then still=$((still + 1)); else still=0; fi
         last=$s
-        mb=$((s / 1048576))
-        if [ -n "$total" ] && [ "$f" = "$file" ] && [ "$s" -ge "$total" ]; then
-          printf '\r  Downloaded %d MB — verifying and setting up…                    \n' "$mb"; exit 0
-        fi
-        pct=""
-        [ -n "$total" ] && [ "$f" = "$file" ] && pct=" ($((s * 100 / total))%)"
-        if [ $still -ge 20 ]; then
-          printf '\r  Downloaded %d MB%s — waiting on the network (retries automatically)…   ' "$mb" "$pct"
+        if [ $still -ge 8 ]; then
+          printf '\r  %d of %d MB (%d%%) · connection stalled, reconnecting…        ' $((s / 1048576)) "$total_mb" $((s * 100 / size))
         else
-          printf '\r  Downloading… %d MB%s                                                  ' "$mb" "$pct"
+          printf '\r  Downloading… %d of %d MB (%d%%)                              ' $((s / 1048576)) "$total_mb" $((s * 100 / size))
         fi
+        sleep 1
       done
     ) &
-    rune_watch=$!
-    curl -fsSL https://claude.ai/install.sh | bash
-    rune_status=$?
-    kill $rune_watch 2>/dev/null; wait $rune_watch 2>/dev/null
-    rm -rf "$rune_tmp"; unset CURL_HOME
-    printf '\n'
-    if [ $rune_status = 0 ]; then
-      printf '\033[1;32m✓ Claude Code is installed.\033[0m rune picks it up automatically — close this tab with ⌘W and start a session.\n'
-    else
-      printf '\033[1;31m✗ The installer stopped (exit %d).\033[0m Check your connection, then press ⌘W and click Install again.\n' $rune_status
+    watch=$!
+
+    misses=0
+    while [ "$(have)" -lt "$size" ]; do
+      before=$(have)
+      curl -fsSL -C - --connect-timeout 20 --speed-limit 1024 --speed-time 20 \
+        -o "$part" "$base/$ver/$plat/claude" 2>/dev/null
+      code=$?
+      if [ "$(have)" -gt "$before" ]; then misses=0; else misses=$((misses + 1)); fi
+      [ $misses -ge 6 ] && fail "The download keeps failing (curl exit $code)." \
+        "The part already downloaded is kept: press ⌘W and click Install again to resume."
+      [ "$(have)" -lt "$size" ] && sleep 2
+    done
+    stop_progress
+    printf '\r  Downloaded %d MB.                                                \n' "$total_mb"
+
+    printf 'Verifying checksum… '
+    if [ "$(shasum -a 256 "$part" | cut -d' ' -f1)" != "$sum" ]; then
+      rm -f "$part"
+      fail "The download was corrupted (checksum mismatch)." "Press ⌘W and click Install again to download it fresh."
     fi
+    printf 'OK\n\nSetting up Claude Code…\n'
+    mv -f "$part" "$bin" && chmod +x "$bin" || fail "Couldn’t prepare the downloaded file."
+    (cd "$dir" && exec "$bin" install) </dev/null
+    code=$?
+    rm -f "$bin"
+    [ $code = 0 ] || fail "Setup stopped (exit $code)." "Press ⌘W and click Install again."
+    printf '\n\033[1;32m✓ Claude Code is installed.\033[0m rune picks it up automatically — close this tab with ⌘W and start a session.\n'
+    RUNE_INSTALL
     """#
 }

@@ -311,7 +311,7 @@ private struct InstallClaudeBanner: View {
                         .padding(.leading, 6)
                 }
                 .padding(.top, 4)
-                Text("Runs the official installer: \(ClaudeCLI.installCommand)")
+                Text("Downloads Claude Code from Anthropic’s release server and checks it before setting it up. Interrupted downloads resume.")
                     .font(.caption).foregroundStyle(.tertiary).textSelection(.enabled)
             }
         }
