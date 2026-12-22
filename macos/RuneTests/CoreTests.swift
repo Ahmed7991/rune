@@ -160,6 +160,45 @@ struct TranscriptTests {
         #expect(acc.promptCount == 1)
     }
 
+    @Test func readsAcrossChunksWithoutLosingLines() throws {
+        // Lines longer than a chunk, and chunk edges in the middle of lines.
+        let long = String(repeating: "x", count: 500)
+        var lines: [String] = []
+        for i in 0..<40 {
+            lines.append(#"{"type":"user","message":{"content":"prompt \#(i) \#(i % 3 == 0 ? long : "é")"}}"#)
+            lines.append(#"{"type":"assistant","message":{"id":"m\#(i)","model":"claude-sonnet-4-6","usage":{"input_tokens":1000000}}}"#)
+        }
+        let url = tempFile(lines.joined(separator: "\n") + "\n" + #"{"type":"user","mess"#)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let size = UInt64(try Data(contentsOf: url).count)
+        for chunk in [1, 7, 64, 333, 1 << 20] {
+            var acc = TranscriptAccumulator()
+            _ = acc.advance(path: url.path, size: size, chunk: chunk)
+            #expect(acc.promptCount == 40)
+            #expect(abs(acc.costUSD - 120) < 1e-6)
+            #expect(acc.offset == size - 20)
+        }
+    }
+
+    @Test func countsOnlyTypedPromptsAndPrefersTheSessionName() {
+        var acc = TranscriptAccumulator()
+        for l in [
+            #"{"type":"user","isMeta":true,"origin":{"kind":"peer"},"message":{"content":"Another Claude session sent a message"}}"#,
+            #"{"type":"user","origin":{"kind":"task-notification"},"message":{"content":"done"}}"#,
+            #"{"type":"user","isCompactSummary":true,"message":{"content":"This session is being continued"}}"#,
+            #"{"type":"user","message":{"content":"<command-name>/model</command-name>"}}"#,
+            #"{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}"#,
+            #"{"type":"user","origin":{"kind":"human"},"message":{"content":[{"type":"text","text":"<system-reminder>\nnote\n</system-reminder>\nbuild it"}]}}"#,
+            #"{"type":"user","message":{"content":[{"type":"text","text":"<system-reminder>x</system-reminder>"},{"type":"text","text":"and test it"}]}}"#,
+        ] { acc.consume(line: Data(l.utf8)) }
+        #expect(acc.promptCount == 2)
+        #expect(acc.title == "build it")
+        acc.consume(line: Data(#"{"type":"ai-title","aiTitle":"Auto"}"#.utf8))
+        #expect(acc.title == "Auto")
+        acc.consume(line: Data(#"{"type":"custom-title","customTitle":"My name"}"#.utf8))
+        #expect(acc.title == "My name")
+    }
+
     @Test func sanitizesTitles() {
         #expect(sanitizeTitle("a\u{202E}b\u{200B}c   d", max: 80) == "abc d")
         #expect(sanitizeTitle(String(repeating: "x", count: 100), max: 10) == "xxxxxxxxxx…")
@@ -249,6 +288,9 @@ struct GitTests {
         #expect(Git.currentBranch(p.path) == "feature/login")
         try "a1b2c3d4e5f600112233445566778899aabbccdd\n".write(to: p.appendingPathComponent(".git/HEAD"), atomically: true, encoding: .utf8)
         #expect(Git.currentBranch(p.path) == "a1b2c3d")
+        // What HEAD says while `git clone` is still running.
+        try "ref: refs/heads/.invalid\n".write(to: p.appendingPathComponent(".git/HEAD"), atomically: true, encoding: .utf8)
+        #expect(Git.currentBranch(p.path) == nil)
         #expect(Git.currentBranch("/nonexistent/repo") == nil)
     }
 }

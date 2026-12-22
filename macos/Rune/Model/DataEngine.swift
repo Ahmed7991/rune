@@ -182,7 +182,9 @@ final class DataEngine: @unchecked Sendable {
                                                    hook: HookState.read(sessionID: ls.sessionID))
             return QueueEntry(sessionID: ls.sessionID, projectPath: ls.cwd,
                               title: ls.name ?? m?.title ?? shortSessionLabel(ls.sessionID),
-                              need: need, updatedAt: ls.updatedAt, costUSD: m?.costUSD ?? 0, hint: hint,
+                              need: need, updatedAt: ls.updatedAt,
+                              activeAt: need == .working ? max(ls.updatedAt, m.map { Int64($0.modified.timeIntervalSince1970 * 1000) } ?? 0) : ls.updatedAt,
+                              costUSD: m?.costUSD ?? 0, hint: hint,
                               model: m?.model ?? "", entrypoint: ls.entrypoint)
         }.sorted { ($0.need, -$0.updatedAt) < ($1.need, -$1.updatedAt) }
 

@@ -52,7 +52,8 @@ enum Git {
         if t.hasPrefix("ref:") {
             var name = t.dropFirst(4).trimmingCharacters(in: .whitespaces)
             if name.hasPrefix("refs/heads/") { name = String(name.dropFirst("refs/heads/".count)) }
-            return name.isEmpty ? nil : name
+            // ".invalid" is git's placeholder while a clone is still running.
+            return name.isEmpty || name == ".invalid" ? nil : name
         }
         if t.count >= 7, t.allSatisfy(\.isHexDigit) { return String(t.prefix(7)) }
         return nil

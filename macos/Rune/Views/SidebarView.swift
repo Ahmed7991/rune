@@ -74,16 +74,12 @@ struct SidebarView: View {
 
 private struct LiveIndicator: View {
     @Environment(AppModel.self) private var model
-    @State private var on = false
     var body: some View {
         HStack(spacing: 5) {
-            Circle().fill(Color(hex: 0x34c759)).frame(width: 6, height: 6)
-                .opacity(on ? 1 : 0.35)
-                .animation(.easeInOut(duration: 1.2).repeatForever(), value: on)
+            Pulse(style: .breathe, color: Color(hex: 0x34c759), duration: 1.2).frame(width: 6, height: 6)
             Text("Live").foregroundStyle(.secondary)
         }
         .font(.caption)
-        .onAppear { on = true }
         .help("Watching ~/.claude · \(model.snapshot.live.count) Claude session\(model.snapshot.live.count == 1 ? "" : "s") running on this Mac")
     }
 }

@@ -11,6 +11,8 @@ All notable changes to **rune**. Format based on [Keep a Changelog](https://keep
   - **System integration:** menu bar item, Dock badge and Dock menu, Shortcuts and Spotlight intents, open at login.
   - **Status:** FSEvents-driven live updates. For hosted sessions, permission prompts are detected from the terminal screen, so this works without hooks.
   - **Integrations:** hooks and the cost status line now run through a bundled `rune-helper` binary, so Node.js is no longer required.
+  - **Installing Claude Code:** the download resumes after a dropped or stalled connection and is checked against the published checksum.
+  - **Long sessions:** transcripts of any size are counted in full, and sessions show the name you gave them.
 
 ## [0.1.3] — 2026-07-24
 

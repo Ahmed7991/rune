@@ -40,6 +40,9 @@ struct QueueEntry: Identifiable, Equatable {
     var title: String
     var need: Need
     var updatedAt: Int64
+    /// What the UI shows as "5m ago": when it started waiting, or, for a working
+    /// session, its latest output (the heartbeat only moves on status changes).
+    var activeAt: Int64
     var costUSD: Double
     var hint: String?
     var model: String

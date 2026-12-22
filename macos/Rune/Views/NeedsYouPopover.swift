@@ -46,7 +46,7 @@ private struct QueueRow: View {
                 Text(entry.title).lineLimit(1).foregroundStyle(attachable ? .primary : .secondary)
                 HStack(spacing: 4) {
                     Swatch(project: entry.projectPath, size: 6)
-                    Text([projectName(entry.projectPath), entry.need.title, relativeTime(ms: entry.updatedAt),
+                    Text([projectName(entry.projectPath), entry.need.title, relativeTime(ms: entry.activeAt),
                           "~" + Cost.formatUSD(entry.costUSD), hosted ? nil : "elsewhere"]
                         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                         .lineLimit(1)

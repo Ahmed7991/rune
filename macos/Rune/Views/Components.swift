@@ -21,24 +21,112 @@ struct Swatch: View {
     }
 }
 
+/// A looping pulse that runs in the window server. A SwiftUI `repeatForever`
+/// animation redraws its whole window every frame (about 20% CPU for as long as
+/// a session is working, even when the window is covered); a Core Animation one
+/// costs the app nothing. Still when Reduce Motion is on.
+struct Pulse: NSViewRepresentable {
+    enum Style { case ring, breathe }
+    var style: Style
+    var color: Color
+    var duration: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeNSView(context: Context) -> PulseView { PulseView() }
+    func updateNSView(_ v: PulseView, context: Context) {
+        v.configure(style: style, color: NSColor(color), duration: duration, animated: !reduceMotion)
+    }
+
+    final class PulseView: NSView {
+        private let shape = CAShapeLayer()
+        private var style = Style.ring
+        private var color = NSColor.clear
+        private var duration = 0.0
+        private var animated = false
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            clipsToBounds = false
+            layer?.addSublayer(shape)
+        }
+        required init?(coder: NSCoder) { fatalError("not used") }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        func configure(style: Style, color: NSColor, duration: Double, animated: Bool) {
+            guard style != self.style || color != self.color || duration != self.duration || animated != self.animated else { return }
+            (self.style, self.color, self.duration, self.animated) = (style, color, duration, animated)
+            restart()
+        }
+
+        override func layout() {
+            super.layout()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            shape.bounds = bounds
+            shape.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            shape.path = CGPath(ellipseIn: bounds, transform: nil)
+            CATransaction.commit()
+        }
+
+        // Layer animations are dropped when the view leaves a window.
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { restart() }
+        }
+
+        private func restart() {
+            shape.removeAllAnimations()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let fade = CABasicAnimation(keyPath: "opacity")
+            var parts: [CAAnimation] = [fade]
+            switch style {
+            case .ring:
+                shape.fillColor = nil
+                shape.strokeColor = color.withAlphaComponent(0.6).cgColor
+                shape.lineWidth = 1.5
+                shape.opacity = 0
+                fade.fromValue = 1; fade.toValue = 0
+                let grow = CABasicAnimation(keyPath: "transform.scale")
+                grow.fromValue = 1; grow.toValue = 2.2
+                parts.append(grow)
+            case .breathe:
+                shape.fillColor = color.cgColor
+                shape.strokeColor = nil
+                shape.opacity = 1
+                fade.fromValue = 0.35; fade.toValue = 1
+            }
+            CATransaction.commit()
+            guard animated, duration > 0 else { return }
+            let loop = CAAnimationGroup()
+            loop.animations = parts
+            loop.duration = duration
+            loop.autoreverses = style == .breathe
+            loop.repeatCount = .infinity
+            loop.timingFunction = CAMediaTimingFunction(name: style == .ring ? .easeOut : .easeInEaseOut)
+            // A slow pulse doesn't need the display's full refresh rate.
+            loop.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 30, preferred: 24)
+            shape.add(loop, forKey: "pulse")
+        }
+    }
+}
+
 struct StatusDot: View {
     var need: Need?
     var running: Bool = true
     var size: CGFloat = 8
-    @State private var pulse = false
 
     var body: some View {
         Circle()
             .fill(running ? (need?.color ?? Color.secondary.opacity(0.5)) : Color.secondary.opacity(0.3))
             .frame(width: size, height: size)
             .overlay {
-                if need == .blocked || need == .working {
-                    Circle().stroke(need!.color.opacity(0.6), lineWidth: 1.5)
-                        .scaleEffect(pulse ? 2.2 : 1).opacity(pulse ? 0 : 1)
-                        .animation(.easeOut(duration: need == .blocked ? 1.2 : 1.8).repeatForever(autoreverses: false), value: pulse)
+                if let need, need == .blocked || need == .working {
+                    Pulse(style: .ring, color: need.color, duration: need == .blocked ? 1.2 : 1.8)
+                        .frame(width: size, height: size)
                 }
             }
-            .onAppear { pulse = true }
             .help(running ? (need?.title ?? "Not running yet") : "Not running")
     }
 }
@@ -128,7 +216,6 @@ struct BranchLabel: View {
                 .labelStyle(.titleAndIcon)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .frame(maxWidth: 160, alignment: .leading)
                 .help("git branch: \(b)")
         }
     }
@@ -186,7 +273,7 @@ struct SessionRow: View {
                     }
                     BranchLabel(branch: branch).foregroundStyle(.secondary)
                     if branch != nil { Text("·").foregroundStyle(.tertiary) }
-                    Text("\(meta.promptCount) prompt\(meta.promptCount == 1 ? "" : "s")").foregroundStyle(.secondary)
+                    Text("\(meta.promptCount) prompt\(meta.promptCount == 1 ? "" : "s")").foregroundStyle(.secondary).fixedSize()
                 }
                 .font(.caption)
             }

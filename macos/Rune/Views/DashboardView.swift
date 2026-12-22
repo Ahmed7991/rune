@@ -127,7 +127,7 @@ private struct CommandRow: View {
                 HStack(spacing: 5) {
                     Swatch(project: entry.projectPath, size: 7)
                     Text(projectName(entry.projectPath)).foregroundStyle(ProjectPalette.color(for: entry.projectPath))
-                    let t = relativeTime(ms: entry.updatedAt)
+                    let t = relativeTime(ms: entry.activeAt)
                     if !t.isEmpty { Text("· \(t)").foregroundStyle(.secondary) }
                     if !hosted { Text("· \(elsewhere)").foregroundStyle(.tertiary) }
                 }
@@ -215,31 +215,27 @@ private struct ProjectCard: View {
                     HStack(spacing: 3) { Circle().fill(need.color).frame(width: 6, height: 6); Text("\(n)") }
                         .font(.caption.weight(.semibold)).foregroundStyle(need.color)
                 }
-                if !pinned {
-                    Image(systemName: "clock").font(.caption).foregroundStyle(.tertiary).help("Recently active")
-                }
+                // On hover the corner icon becomes the "new session" cue, so it
+                // never covers the cost below.
+                Image(systemName: hover ? "plus.circle.fill" : "clock")
+                    .font(hover ? .body : .caption)
+                    .foregroundStyle(hover ? AnyShapeStyle(ProjectPalette.color(for: path)) : AnyShapeStyle(.tertiary))
+                    .opacity(hover || !pinned ? 1 : 0)
+                    .frame(width: 16, height: 16)
+                    .help(hover ? "New session" : "Recently active")
             }
             HStack(spacing: 6) {
                 BranchLabel(branch: stats?.branch)
                 if stats?.branch != nil { Text("·").foregroundStyle(.tertiary) }
-                Text("\(stats?.sessionCount ?? 0) session\(stats?.sessionCount == 1 ? "" : "s")")
+                Text("\(stats?.sessionCount ?? 0) session\(stats?.sessionCount == 1 ? "" : "s")").fixedSize()
                 Spacer()
-                if let c = stats?.totalCost { CostText(usd: c) } else { ProgressView().controlSize(.mini) }
+                if let c = stats?.totalCost { CostText(usd: c).fixedSize() } else { ProgressView().controlSize(.mini) }
             }
             .font(.caption)
             .foregroundStyle(.secondary)
         }
         .padding(14)
         .card(hovering: hover)
-        .overlay(alignment: .bottomTrailing) {
-            if hover {
-                Image(systemName: "plus.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(ProjectPalette.color(for: path))
-                    .padding(8)
-                    .transition(.opacity.combined(with: .scale))
-            }
-        }
         .contentShape(RoundedRectangle(cornerRadius: 12))
         .onHover { h in withAnimation(.snappy(duration: 0.15)) { hover = h } }
         .onTapGesture { model.newSession(in: path) }
